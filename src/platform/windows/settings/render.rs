@@ -19,6 +19,22 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
+pub(super) fn toolbar_preview_layout(
+    width: i32,
+    height: i32,
+    capture_tools: [bool; crate::core::annotation::Tool::TOOLBAR.len()],
+) -> Layout {
+    Layout::preview(
+        PixelRect {
+            left: 4,
+            top: 4,
+            right: width - 4,
+            bottom: height - 4,
+        },
+        capture_tools,
+    )
+}
+
 thread_local! {
     static CONTROL_SURFACE: std::cell::Cell<Option<ControlSurface>> = const { std::cell::Cell::new(None) };
 }
@@ -198,15 +214,7 @@ impl ControlShapes<'_> {
     ) {
         let rect = self.rect(bounds);
         let dip = |px: f32| (px * 96. / dpi as f32).round() as i32;
-        let layout = Layout::preview(
-            PixelRect {
-                left: 4,
-                top: 4,
-                right: dip(rect.right) - 4,
-                bottom: dip(rect.bottom) - 4,
-            },
-            capture_tools,
-        );
+        let layout = toolbar_preview_layout(dip(rect.right), dip(rect.bottom), capture_tools);
         // SAFETY: the control owns the bound target during this paint. Restore its
         // physical-pixel coordinate system before drawing the focus ring.
         unsafe {

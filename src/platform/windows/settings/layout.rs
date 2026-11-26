@@ -151,8 +151,21 @@ impl Page {
                 p.control(TOOLBAR_PREVIEW, 0, 0, p.width, preview_height);
                 p.y += preview_height + 12;
                 if tools_expanded {
+                    // Use the narrowest painted bar so toggling tools never shifts the rows.
+                    let toolbar = super::render::toolbar_preview_layout(
+                        p.width,
+                        preview_height,
+                        [false; Tool::TOOLBAR.len()],
+                    )
+                    .toolbar;
                     for id in CAPTURE_TOOL_IDS {
-                        p.control(id, 24, -8, p.width - 48, 36);
+                        p.control(
+                            id,
+                            toolbar.left + 24,
+                            -8,
+                            toolbar.right - toolbar.left - 48,
+                            36,
+                        );
                         p.y += ROW;
                     }
                     p.rule();
@@ -476,6 +489,30 @@ mod tests {
                         assert!(!page.panels.is_empty());
                         if index == 2 {
                             assert_eq!(page.panels.len(), 3);
+                            let preview = page
+                                .items
+                                .iter()
+                                .find_map(|item| match item {
+                                    Item::Control(TOOLBAR_PREVIEW, rect) => Some(rect),
+                                    _ => None,
+                                })
+                                .unwrap();
+                            let bar = super::super::render::toolbar_preview_layout(
+                                preview.w, preview.h, tools,
+                            )
+                            .toolbar;
+                            for item in &page.items {
+                                if let Item::Control(id, row) = item {
+                                    if CAPTURE_TOOL_IDS.contains(id) {
+                                        assert!(row.x >= preview.x + bar.left + 24);
+                                        assert!(row.x + row.w <= preview.x + bar.right - 24);
+                                        assert!(
+                                            row.w >= 160,
+                                            "tool labels and switches need space"
+                                        );
+                                    }
+                                }
+                            }
                         }
                         for panels in page.panels.windows(2) {
                             assert!(panels[1].y - (panels[0].y + panels[0].h) >= 16);

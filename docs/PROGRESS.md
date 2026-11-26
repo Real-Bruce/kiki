@@ -1,12 +1,12 @@
 # 当前进度
 
-更新时间：2026-11-26。当前源码 **v2.0.5**（工具开关缩进候选，待用户实机复验），最近本地放行为 **v2.0.4**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+更新时间：2026-11-26。当前源码 **v2.0.6**（最窄工具条包含关系候选，待用户实机复验），最近本地放行为 **v2.0.4**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 当前状态与下一步
 
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 
-1. v2.0.5 将截图页展开的八个工具开关行左右各内收 24 DIP，包含图标、文字、开关及整行交互区域。格式、严格 Clippy、正常桌面权限下默认与全特性串行测试通过（各 90 通过、7 跳过），ZIP 已解压核对。首次沙箱权限失败保留记录；按用户要求，真机效果由用户复验。实现分支为 `codex/settings-toolbar-inset`，提交主题为 `fix(settings): inset expanded toolbar tool switches`。[检查与交付](validation/settings/toolbar-inset-v2.0.5.md)。最近已验收版本 v2.0.4 在本地 main，附注标签仍为 `v2.0.4`，用户浅深主题[验收及实拍](validation/settings/corner-balanced-v2.0.4.md#用户验收与本地放行)保留；本轮不将旧截图当作新版本验证。
+1. v2.0.6 按工具全关时实际绘制的最窄工具条宽度定位八个开关行，在条内左右各留 24 DIP，工具显隐时列表固定居中。修正 v2.0.5 只按整行控件缩进的不足。实现分支仍为 `codex/settings-toolbar-inset`，提交主题为 `fix(settings): contain switches within the narrowest toolbar preview`。[检查与交付](validation/settings/toolbar-contained-v2.0.6.md)。按用户要求，真机效果由用户复验。最近已验收版本 v2.0.4 在本地 main，附注标签仍为 `v2.0.4`，用户浅深主题[验收及实拍](validation/settings/corner-balanced-v2.0.4.md#用户验收与本地放行)保留；本轮不将旧截图当作新版本验证。
 2. 用 v1.0.24 在附件中的 IDE 预览复测框内外滚动，并在多图 README 中继续复验短选区配合 Shift 参考框跨越留白的拼接效果。Codex 内置浏览器 Daily 漏段仍待独立定位。 [实时遮罩实拍](validation/long-capture/long-capture-v1.0.24.md) · [参考框验证](validation/long-capture/long-capture-v1.0.23.md) · [多图排查](validation/long-capture/multi-image-v1.0.22.md) · [Daily 失败样本](validation/long-capture/long-capture-v1.0.3.md)
 3. 补验普通框选后直接保存和复制至外部应用，以及贴图复制按钮；本次已补验框选后贴图和贴图保存。
 4. 按下方环境遗留补齐实机矩阵；维护者指定任务优先于这些待验项。

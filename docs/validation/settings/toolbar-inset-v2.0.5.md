@@ -32,3 +32,7 @@
 ZIP 根目录仅含 `kiki.exe`、`LICENSE.txt`、`README.txt`，已解压至 `dist/kiki-v2.0.5-windows-x64`，未启动。构建产物和日志不入库，未覆盖旧版包。
 
 源码分支 `codex/settings-toolbar-inset`，实现提交主题为 `fix(settings): inset expanded toolbar tool switches`。本轮不合并 main、不创建完成标签、不推送或发布；待用户真机反馈后处理放行。多屏、混合 DPI、HDR、长截图等既有缺项继续见[进度页](../../PROGRESS.md)，本次未采集性能数据。
+
+## 后续反馈
+
+用户要求继续内收，确保所有可关闭工具关闭后的最窄预览条也包含开关列表。v2.0.5 的布局检查只比较预览控件的整行矩形，没有覆盖实际绘制条随工具减少而变窄的边界；该不足由 [v2.0.6](toolbar-contained-v2.0.6.md)修订并增加相应布局断言，以上为当时实际执行记录。
