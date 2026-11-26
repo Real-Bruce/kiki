@@ -152,7 +152,7 @@ impl Page {
                 p.y += preview_height + 12;
                 if tools_expanded {
                     for id in CAPTURE_TOOL_IDS {
-                        p.control(id, 0, -8, p.width, 36);
+                        p.control(id, 24, -8, p.width - 48, 36);
                         p.y += ROW;
                     }
                     p.rule();
@@ -547,7 +547,9 @@ mod tests {
             for id in CAPTURE_TOOL_IDS {
                 assert!(bounds(&closed, id).is_none());
                 let row = bounds(&open, id).unwrap();
-                assert_eq!((row.x, row.w, row.h), (open.left, open.width, 36));
+                assert_eq!(row.h, 36);
+                assert!(row.x >= preview.x + 24);
+                assert!(row.x + row.w <= preview.x + preview.w - 24);
                 assert!(row.y >= previous_bottom);
                 previous_bottom = row.y + row.h;
             }
