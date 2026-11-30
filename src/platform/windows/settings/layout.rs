@@ -5,7 +5,7 @@ use crate::core::config::{CaptureParameter, Config};
 use crate::platform::windows::app::startup;
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
-pub const HEADER: i32 = 68;
+pub const HEADER: i32 = 80;
 pub const OPEN_CONFIG_FOLDER: u16 = 203;
 pub const PARAMETER_SLIDER: u16 = 420;
 pub const OUTPUT_FORMAT: u16 = 430;
@@ -25,7 +25,9 @@ pub const PARAMETER_LABELS: [&str; 7] = [
     "编号直径",
 ];
 pub const FOOTER: i32 = 48;
-const ROW: i32 = 42;
+const ROW: i32 = 44;
+const PANEL_VERTICAL_PADDING: i32 = 28;
+const PANEL_GAP: i32 = 20;
 
 pub fn parameter_visible(parameter: CaptureParameter, cfg: &Config) -> bool {
     let tool = match parameter {
@@ -70,6 +72,7 @@ pub struct Page {
     pub left: i32,
     pub width: i32,
     pub sidebar: i32,
+    panel_padding: i32,
     pub items: Vec<Item>,
     pub end: i32,
     pub panels: Vec<Rect>,
@@ -91,14 +94,16 @@ impl Page {
         let sidebar = if width >= 790 { 176 } else { 148 };
         let margin = if width >= 790 { 32 } else { 24 };
         let body = (width - sidebar - 2 * margin).clamp(1, 720);
+        let panel_padding = if width >= 790 { 32 } else { 24 };
         let mut p = Self {
-            left: sidebar + (width - sidebar - body).max(0) / 2 + 20,
-            width: (body - 40).max(1),
+            left: sidebar + (width - sidebar - body).max(0) / 2 + panel_padding,
+            width: (body - 2 * panel_padding).max(1),
             sidebar,
+            panel_padding,
             items: Vec::new(),
             end: 0,
             panels: Vec::new(),
-            y: HEADER + 26,
+            y: HEADER + 6 + PANEL_VERTICAL_PADDING,
             panel_top: HEADER + 6,
             text_factory: text_factory.clone(),
         };
@@ -166,7 +171,7 @@ impl Page {
                             toolbar.right - toolbar.left - 48,
                             36,
                         );
-                        p.y += ROW;
+                        p.y += 42;
                     }
                     p.rule();
                 }
@@ -190,7 +195,7 @@ impl Page {
                 p.divider();
                 p.heading("保存与圆角");
                 p.text("默认保存格式", 0, p.width - 126, Tone::Normal);
-                p.control(OUTPUT_FORMAT, p.width - 116, -8, 116, 36);
+                p.control(OUTPUT_FORMAT, p.width - 116, (ROW - 36) / 2, 116, 36);
                 p.y += ROW;
                 let split = p.width / 2;
                 let preview_width = split * 3 / 5;
@@ -211,7 +216,7 @@ impl Page {
                 );
                 p.items.push(Item::ParameterValue(
                     PARAMETER_SLIDER + 4,
-                    p.rect(p.width - 72, (row_height - 20) / 2, 72, 22),
+                    p.rect(p.width - 72, (row_height - 28) / 2, 72, 28),
                 ));
                 p.y += row_height;
                 p.rule();
@@ -285,7 +290,7 @@ impl Page {
 
     fn heading(&mut self, text: &'static str) {
         self.items.push(Item::Heading(text, self.y));
-        self.y += 36;
+        self.y += 44;
     }
 
     fn text(&mut self, text: impl Into<String>, x: i32, w: i32, tone: Tone) {
@@ -297,7 +302,7 @@ impl Page {
         let size = if matches!(tone, Tone::Normal) {
             14.
         } else {
-            12.
+            13.
         };
         if let Ok(paragraph) = Paragraph::new(&self.text_factory, text, size, self.width) {
             let height = paragraph.height;
@@ -315,16 +320,16 @@ impl Page {
 
     fn help_topic(&mut self, factory: &IDWriteFactory, title: &str, detail: &str) {
         self.paragraph(factory, title, Tone::Normal);
-        self.y += 4;
+        self.y += 6;
         self.paragraph(factory, detail, Tone::Muted);
-        self.y += 16;
+        self.y += 20;
     }
 
     fn paragraph(&mut self, factory: &IDWriteFactory, text: &str, tone: Tone) {
         let size = if matches!(tone, Tone::Normal) {
             14.
         } else {
-            12.
+            13.
         };
         if let Ok(paragraph) = Paragraph::new(factory, text, size, self.width) {
             let height = paragraph.height;
@@ -351,38 +356,37 @@ impl Page {
 
     fn parameter_row(&mut self, index: u16) {
         let start = (self.width - 360).max(132);
-        self.text(
-            PARAMETER_LABELS[usize::from(index)],
-            0,
-            start - 10,
+        self.items.push(Item::Text(
+            PARAMETER_LABELS[usize::from(index)].into(),
+            self.rect(0, 0, start - 10, 48),
             Tone::Normal,
-        );
+        ));
         self.control(
             PARAMETER_SLIDER + index,
             start,
-            5,
+            10,
             self.width - start - 78,
             28,
         );
         self.items.push(Item::ParameterValue(
             PARAMETER_SLIDER + index,
-            self.rect(self.width - 72, 9, 72, 22),
+            self.rect(self.width - 72, 10, 72, 28),
         ));
         self.y += 48;
     }
 
     fn divider(&mut self) {
         self.finish_panel();
-        self.y += 36;
-        self.panel_top = self.y - 20;
+        self.panel_top = self.y + PANEL_GAP;
+        self.y = self.panel_top + PANEL_VERTICAL_PADDING;
     }
 
     fn finish_panel(&mut self) {
-        self.y += 20;
+        self.y += PANEL_VERTICAL_PADDING;
         self.panels.push(Rect {
-            x: self.left - 20,
+            x: self.left - self.panel_padding,
             y: self.panel_top,
-            w: self.width + 40,
+            w: self.width + 2 * self.panel_padding,
             h: self.y - self.panel_top,
         });
     }
@@ -395,8 +399,8 @@ impl Page {
 
     fn toggle_row(&mut self, label: &str, id: u16) {
         self.text(label, 0, self.width - 64, Tone::Normal);
-        self.control(id, self.width - 52, -8, 52, 36);
-        self.y += 32;
+        self.control(id, self.width - 52, (ROW - 36) / 2, 52, 36);
+        self.y += ROW;
     }
 
     fn control(&mut self, id: u16, x: i32, dy: i32, w: i32, h: i32) {
@@ -409,11 +413,11 @@ impl Page {
         let width = i32::from(count) * (size + gap) - gap;
         let compact = self.width < width + 94;
         let start = if compact { 0 } else { self.width - width };
-        let dy = if compact { 24 } else { -8 };
+        let dy = if compact { ROW } else { (ROW - 36) / 2 };
         for i in 0..count {
             self.control(id + i, start + i32::from(i) * (size + gap), dy, size, 36);
         }
-        self.y += dy + 46;
+        self.y += dy + 36 + 8;
     }
 }
 
@@ -462,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn grouped_pages_keep_controls_inside_nonoverlapping_panels() {
+    fn grouped_pages_keep_text_and_controls_inside_nonoverlapping_panels() {
         let factory = super::super::render::text_factory().unwrap();
         let startup = Ok(startup::State::Moved);
         for width in [630, 660, 790, 944, 1280] {
@@ -515,24 +519,106 @@ mod tests {
                             }
                         }
                         for panels in page.panels.windows(2) {
-                            assert!(panels[1].y - (panels[0].y + panels[0].h) >= 16);
+                            assert!(panels[1].y - (panels[0].y + panels[0].h) >= 20);
                         }
-                        for item in &page.items {
+                        for panel in &page.panels {
+                            assert!(panel.x >= page.sidebar + 24);
+                            assert!(panel.x + panel.w <= width - 24);
+                        }
+                        for (position, item) in page.items.iter().enumerate() {
                             let bounds = match item {
                                 Item::Control(_, r)
                                 | Item::ParameterValue(_, r)
                                 | Item::CornerPreview(r)
-                                | Item::Paragraph(_, r, _) => r,
-                                _ => continue,
+                                | Item::Paragraph(_, r, _)
+                                | Item::Text(_, r, _)
+                                | Item::Value(_, r) => *r,
+                                Item::Heading(label, y) => Rect {
+                                    x: page.left,
+                                    y: *y,
+                                    w: page.width,
+                                    h: Paragraph::new(&factory, label, 18., page.width)
+                                        .unwrap()
+                                        .height,
+                                },
+                                Item::Divider(y) => Rect {
+                                    x: page.left,
+                                    y: *y,
+                                    w: page.width,
+                                    h: 1,
+                                },
                             };
                             assert!(bounds.w > 0 && bounds.h > 0);
+                            let horizontal_padding = if width >= 790 { 32 } else { 24 };
                             assert!(
-                                page.panels.iter().any(|panel| bounds.x >= panel.x + 19
-                                    && bounds.x + bounds.w <= panel.x + panel.w - 19
-                                    && bounds.y >= panel.y + 19
-                                    && bounds.y + bounds.h <= panel.y + panel.h - 19),
-                                "page {index}, width {width}: control outside panel"
+                                page.panels.iter().any(|panel| bounds.x
+                                    >= panel.x + horizontal_padding
+                                    && bounds.x + bounds.w
+                                        <= panel.x + panel.w - horizontal_padding
+                                    && bounds.y >= panel.y + 28
+                                    && bounds.y + bounds.h <= panel.y + panel.h - 28),
+                                "page {index}, width {width}, item {position}: content lacks panel padding"
                             );
+                            let text = match item {
+                                Item::Text(label, _, tone) => Some((
+                                    label.clone(),
+                                    if matches!(tone, Tone::Normal) {
+                                        14.
+                                    } else {
+                                        13.
+                                    },
+                                )),
+                                Item::Value(label, _) => Some((label.clone(), 14.)),
+                                Item::ParameterValue(id, _) => Some((
+                                    super::super::parameter_label(
+                                        super::super::setting_parameter(*id).unwrap(),
+                                        &cfg,
+                                    ),
+                                    14.,
+                                )),
+                                _ => None,
+                            };
+                            if let Some((label, size)) = text {
+                                let measured =
+                                    Paragraph::new(&factory, &label, size, bounds.w).unwrap();
+                                assert!(
+                                    measured.height <= bounds.h,
+                                    "page {index}, width {width}: {label} does not fit its row"
+                                );
+                            }
+                            if let Item::Text(label, label_bounds, _) = item {
+                                let paired = match page.items.get(position + 1) {
+                                    Some(Item::Value(_, r)) => Some(r),
+                                    Some(Item::Control(id, r))
+                                        if matches!(*id, 200 | 400 | OUTPUT_FORMAT)
+                                            || (PARAMETER_SLIDER..PARAMETER_SLIDER + 7)
+                                                .contains(id) =>
+                                    {
+                                        Some(r)
+                                    }
+                                    _ => None,
+                                };
+                                if let Some(paired) = paired {
+                                    assert!(paired.x >= label_bounds.x + label_bounds.w + 10);
+                                    assert_eq!(
+                                        label_bounds.y * 2 + label_bounds.h,
+                                        paired.y * 2 + paired.h,
+                                        "page {index}, width {width}: {label} is not centered with its control/value"
+                                    );
+                                }
+                            }
+                            if let Item::ParameterValue(id, readout) = item {
+                                let slider = page
+                                    .items
+                                    .iter()
+                                    .find_map(|item| match item {
+                                        Item::Control(control_id, r) if control_id == id => Some(r),
+                                        _ => None,
+                                    })
+                                    .unwrap();
+                                assert!(readout.x >= slider.x + slider.w + 6);
+                                assert_eq!(readout.y * 2 + readout.h, slider.y * 2 + slider.h);
+                            }
                         }
                     }
                 }
@@ -554,7 +640,7 @@ mod tests {
                 _ => None,
             })
         };
-        for width in [630, 944] {
+        for width in [630, 660, 790, 944, 1280] {
             let page =
                 |expanded| Page::new(width, (2, expanded), &cfg, &startup, true, None, &factory);
             let closed = page(false);
@@ -665,17 +751,25 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let wide = paragraphs(944);
-        let narrow = paragraphs(660);
-        for blocks in [&wide, &narrow] {
+        let narrow = paragraphs(630);
+        for width in [630, 660, 790, 944, 1280] {
+            let blocks = paragraphs(width);
             assert_eq!(blocks.len(), 10);
             for topic in blocks.chunks_exact(2) {
-                assert_eq!(topic[1].y - (topic[0].y + topic[0].h), 4);
+                assert_eq!(topic[1].y - (topic[0].y + topic[0].h), 6);
             }
             for topics in blocks.windows(2).skip(1).step_by(2) {
-                assert_eq!(topics[1].y - (topics[0].y + topics[0].h), 16);
+                assert_eq!(topics[1].y - (topics[0].y + topics[0].h), 20);
             }
         }
-        assert_eq!(wide[3].h, wide[1].h);
-        assert!(narrow[3].h > wide[3].h);
+        for (narrow_block, wide_block) in narrow.iter().zip(&wide) {
+            assert!(narrow_block.h >= wide_block.h);
+        }
+        assert!(
+            narrow
+                .iter()
+                .zip(&wide)
+                .any(|(narrow, wide)| narrow.h > wide.h)
+        );
     }
 }

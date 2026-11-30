@@ -1,15 +1,26 @@
 # 当前进度
 
-更新时间：2026-11-26。当前源码 **v2.0.6**（最窄工具条包含关系候选，待用户实机复验），最近本地放行为 **v2.0.4**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+更新时间：2026-11-30。当前源码 **v2.0.7**（设置文字排版候选，自动检查通过，界面待用户人工检查），最近本地放行为 **v2.0.4**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 当前状态与下一步
 
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 
-1. v2.0.6 按工具全关时实际绘制的最窄工具条宽度定位八个开关行，在条内左右各留 24 DIP，工具显隐时列表固定居中。修正 v2.0.5 只按整行控件缩进的不足。实现分支仍为 `codex/settings-toolbar-inset`，提交主题为 `fix(settings): contain switches within the narrowest toolbar preview`。[检查与交付](validation/settings/toolbar-contained-v2.0.6.md)。按用户要求，真机效果由用户复验。最近已验收版本 v2.0.4 在本地 main，附注标签仍为 `v2.0.4`，用户浅深主题[验收及实拍](validation/settings/corner-balanced-v2.0.4.md#用户验收与本地放行)保留；本轮不将旧截图当作新版本验证。
+1. v2.0.7 统一六页设置的卡片内边距、标题和正文对齐、行内垂直居中及帮助段落间距，格式、严格 Clippy、默认／全特性串行测试（各 90 通过、7 跳过）及 Release 打包已通过。[本轮检查与交付](validation/settings/settings-typography-v2.0.7.md)。按用户最新要求，界面效果由用户人工检查；本轮不执行实机 UI 验收，不将旧实拍作为本版本证据。实现分支沿用 `codex/settings-toolbar-inset`，不合入 main、不新增放行标签、不推送或发布。最近已验收版本 v2.0.4 在本地 main，附注标签仍为 `v2.0.4`，用户浅深主题[验收及实拍](validation/settings/corner-balanced-v2.0.4.md#用户验收与本地放行)保留。
 2. 用 v1.0.24 在附件中的 IDE 预览复测框内外滚动，并在多图 README 中继续复验短选区配合 Shift 参考框跨越留白的拼接效果。Codex 内置浏览器 Daily 漏段仍待独立定位。 [实时遮罩实拍](validation/long-capture/long-capture-v1.0.24.md) · [参考框验证](validation/long-capture/long-capture-v1.0.23.md) · [多图排查](validation/long-capture/multi-image-v1.0.22.md) · [Daily 失败样本](validation/long-capture/long-capture-v1.0.3.md)
 3. 补验普通框选后直接保存和复制至外部应用，以及贴图复制按钮；本次已补验框选后贴图和贴图保存。
 4. 按下方环境遗留补齐实机矩阵；维护者指定任务优先于这些待验项。
+
+## v2.0.7 设置文字排版
+
+- 六页卡片左右留白由 20 DIP 调整为宽窗口 32 DIP、窄窗口 24 DIP，上下留白为 28 DIP，卡片间距为 20 DIP。页面标题与卡片正文左对齐，侧栏品牌和导航增加边缘留白。
+- 分组标题布局步长为 44 DIP；普通设置行高 44 DIP，参数行高 48 DIP，标签与控件、读数按同一中心线对齐。窄窗口色板与文字分行，辅助段落字号为 13 DIP；关于页标题与说明间隔 6 DIP、主题间隔 20 DIP。
+- 保留 v2.0.6 最窄工具条内收规则、42 DIP 工具行距及已有功能。格式、严格 Clippy、默认／全特性串行测试（各 90 通过、7 跳过）及 Release 打包通过；实现提交主题 `fix(settings): improve spacing and text alignment`，结果和便携包信息统一记录于[验证报告](validation/settings/settings-typography-v2.0.7.md)。界面检查由用户人工执行，本轮无新实机截图或视觉通过结论；既有多屏、混合 DPI、HDR、长截图等遗留不变。
+
+## v2.0.6 工具开关包含关系
+
+- 按工具全关时实际绘制的最窄工具条宽度定位八个开关行，在条内左右各留 24 DIP，工具显隐时列表固定居中，修正 v2.0.5 只按整行控件缩进的不足。
+- 实现提交 `854374d`，主题为 `fix(settings): contain switches within the narrowest toolbar preview`。[检查与交付](validation/settings/toolbar-contained-v2.0.6.md)保留；当时按用户要求，真机效果由用户复验。
 
 ## 2026-11-24 至 2026-11-25 界面设计评审
 

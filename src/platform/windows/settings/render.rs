@@ -452,40 +452,58 @@ impl Canvas {
     pub fn heading(&self, text: &str, x: f32, y: f32, width: f32, size: f32, rgb: u32) {
         self.write(
             text,
-            [x, y, width, size],
+            [x, y, width, size * 2.5, size],
             rgb,
             DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
+            (
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+            ),
             text_font(text),
         );
     }
-    pub fn value(&self, text: &str, x: f32, y: f32, width: f32, rgb: u32) {
+    /// Center a label or readout in the same row bounds used to position its control.
+    pub fn row_text(&self, text: &str, bounds: [f32; 4], size: f32, rgb: u32, trailing: bool) {
+        let [x, y, width, height] = bounds;
         self.write(
             text,
-            [x, y, width, 14.],
+            [x, y, width, height, size],
             rgb,
             DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_TEXT_ALIGNMENT_TRAILING,
+            (
+                if trailing {
+                    DWRITE_TEXT_ALIGNMENT_TRAILING
+                } else {
+                    DWRITE_TEXT_ALIGNMENT_LEADING
+                },
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+            ),
             text_font(text),
         );
     }
     pub fn glyph(&self, text: &str, x: f32, y: f32, rgb: u32) {
         self.write(
             text,
-            [x, y, 22., 17.],
+            [x, y, 22., 42.5, 17.],
             rgb,
             DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
+            (
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+            ),
             w!("Segoe Fluent Icons"),
         );
     }
     pub fn text(&self, text: &str, x: f32, y: f32, width: f32, size: f32, rgb: u32) {
         self.write(
             text,
-            [x, y, width, size],
+            [x, y, width, size * 2.5, size],
             rgb,
             DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
+            (
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+            ),
             text_font(text),
         );
     }
@@ -504,10 +522,10 @@ impl Canvas {
     fn write(
         &self,
         text: &str,
-        [x, y, width, size]: [f32; 4],
+        [x, y, width, height, size]: [f32; 5],
         rgb: u32,
         weight: DWRITE_FONT_WEIGHT,
-        alignment: DWRITE_TEXT_ALIGNMENT,
+        (alignment, vertical): (DWRITE_TEXT_ALIGNMENT, DWRITE_PARAGRAPH_ALIGNMENT),
         font: windows::core::PCWSTR,
     ) {
         // SAFETY: UTF-16 slice and layout rectangle live through this synchronous drawing call.
@@ -522,6 +540,7 @@ impl Canvas {
                 w!("zh-CN"),
             ) {
                 let _ = format.SetTextAlignment(alignment);
+                let _ = format.SetParagraphAlignment(vertical);
                 let wide: Vec<_> = text.encode_utf16().collect();
                 self.brush.SetColor(&color(rgb));
                 self.target.DrawText(
@@ -531,7 +550,7 @@ impl Canvas {
                         left: x,
                         top: y,
                         right: x + width,
-                        bottom: y + size * 2.5,
+                        bottom: y + height,
                     },
                     &self.brush,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP,

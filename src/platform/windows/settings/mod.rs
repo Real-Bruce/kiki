@@ -792,15 +792,15 @@ fn layout(hwnd: HWND) {
             let Control { hwnd: child, id } = *control;
             let bounds = match id {
                 BRAND => Some(Rect {
-                    x: 20,
-                    y: 20,
+                    x: 24,
+                    y: 24,
                     w: 32,
                     h: 32,
                 }),
                 100..=105 => Some(Rect {
-                    x: 10,
-                    y: 76 + i32::from(id - 100) * 46,
-                    w: geometry.sidebar - 20,
+                    x: 16,
+                    y: 86 + i32::from(id - 100) * 46,
+                    w: geometry.sidebar - 32,
                     h: 40,
                 }),
                 800 if failed => Some(Rect {
@@ -1001,7 +1001,7 @@ fn paint(hwnd: HWND, dc: HDC, p: *mut State) -> Result<()> {
             height,
             appearance::sidebar(dark),
         );
-        c.heading("kiki", 63., 21., 75., 24., fg);
+        c.heading("kiki", 66., 25., 75., 24., fg);
         for panel in &page.panels {
             c.panel(
                 [
@@ -1019,21 +1019,24 @@ fn paint(hwnd: HWND, dc: HDC, p: *mut State) -> Result<()> {
                 Item::Text(label, r, tone) => {
                     let (size, color) = match tone {
                         Tone::Normal => (14., fg),
-                        Tone::Muted => (12., sub),
-                        Tone::Warning => (12., fg),
+                        Tone::Muted => (13., sub),
+                        Tone::Warning => (13., fg),
                     };
-                    c.text(
+                    c.row_text(
                         label,
-                        r.x as f32,
-                        r.y as f32 - offset,
-                        r.w as f32,
+                        [r.x as f32, r.y as f32 - offset, r.w as f32, r.h as f32],
                         size,
                         color,
+                        false,
                     );
                 }
-                Item::Value(label, r) => {
-                    c.value(label, r.x as f32, r.y as f32 - offset, r.w as f32, sub)
-                }
+                Item::Value(label, r) => c.row_text(
+                    label,
+                    [r.x as f32, r.y as f32 - offset, r.w as f32, r.h as f32],
+                    14.,
+                    sub,
+                    true,
+                ),
                 Item::Paragraph(paragraph, r, tone) => {
                     let color = if matches!(tone, Tone::Muted) { sub } else { fg };
                     c.paragraph(paragraph, r.x as f32, r.y as f32 - offset, color);
@@ -1049,12 +1052,12 @@ fn paint(hwnd: HWND, dc: HDC, p: *mut State) -> Result<()> {
                 }
                 Item::ParameterValue(id, r) => {
                     if let Some(parameter) = setting_parameter(*id) {
-                        c.value(
+                        c.row_text(
                             &parameter_label(parameter, &config),
-                            r.x as f32,
-                            r.y as f32 - offset,
-                            r.w as f32,
+                            [r.x as f32, r.y as f32 - offset, r.w as f32, r.h as f32],
+                            14.,
                             sub,
+                            true,
                         );
                     }
                 }
@@ -1063,7 +1066,7 @@ fn paint(hwnd: HWND, dc: HDC, p: *mut State) -> Result<()> {
         }
         let sidebar = page.sidebar as f32;
         c.fill(sidebar, 0., width - sidebar, HEADER as f32, bg);
-        c.heading(PAGES[state.page], x - 20., 19., w + 40., 24., fg);
+        c.heading(PAGES[state.page], x, 24., w, 24., fg);
         c.fill(
             sidebar,
             height - FOOTER as f32,
