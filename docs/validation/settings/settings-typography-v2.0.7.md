@@ -39,3 +39,7 @@
 ZIP 根目录仅包含 `kiki.exe`、`LICENSE.txt`、`README.txt`，解压目录为 `dist/kiki-v2.0.7-windows-x64`。使用方法见包内说明及 [使用指南](../../USAGE.md)，旧版本包保留。
 
 源码分支 `codex/settings-toolbar-inset`，实现提交主题 `fix(settings): improve spacing and text alignment`。本版为待人工复验候选，不合入 main、不新增放行标签、不推送或发布。人工检查建议覆盖六页浅深主题、较窄窗口、工具列表展开／收起、长内容滚动和底部保存状态。多屏、混合 DPI、HDR、长截图等既有遗留仍见[进度页](../../PROGRESS.md)。
+
+## 本地合并与版本标记
+
+2026-11-30，用户要求合并到 main 并添加 Git 版本标签。将包含实现提交 6413ea6 的工作分支快进合入本地 main，并创建附注标签 v2.0.7。此次仅更新交付状态文档，沿用上述源码的构建和测试结果及 ZIP，不重新构建；不将合并要求记为人工界面已通过。未推送远端或发布 Release。
