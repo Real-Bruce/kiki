@@ -1,12 +1,12 @@
 # 当前进度
 
-更新时间：2026-12-02。当前源码为 **v2.0.10 候选**，自动检查与便携包核对通过，真机由用户验收。最近本地标记版本为 **v2.0.7**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+更新时间：2026-12-02。当前源码和最近本地标记版本均为 **v2.0.10**，已合入本地 main，自动检查、便携包核对和用户真机验收通过（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 当前状态与下一步
 
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 
-1. v2.0.9 圆角锯齿经用户反馈已基本解决。v2.0.10 候选调整默认 JPEG 的圆角行为，默认与全特性串行测试各 96 项通过、7 项跳过。下一步真机复验格式切换和保存。[默认 JPEG 验证步骤](validation/settings/jpeg-corner-v2.0.10.md)
+1. v2.0.9 圆角锯齿经用户反馈已基本解决。v2.0.10 调整默认 JPEG 的圆角行为，默认与全特性串行测试各 96 项通过、7 项跳过，用户确认真机通过。[默认 JPEG 验证记录](validation/settings/jpeg-corner-v2.0.10.md)
 2. 用 v1.0.24 在附件中的 IDE 预览复测框内外滚动，并在多图 README 中继续复验短选区配合 Shift 参考框跨越留白的拼接效果。Codex 内置浏览器 Daily 漏段仍待独立定位。 [实时遮罩实拍](validation/long-capture/long-capture-v1.0.24.md) · [参考框验证](validation/long-capture/long-capture-v1.0.23.md) · [多图排查](validation/long-capture/multi-image-v1.0.22.md) · [Daily 失败样本](validation/long-capture/long-capture-v1.0.3.md)
 3. 补验普通框选后直接保存和复制至外部应用，以及贴图复制按钮；本次已补验框选后贴图和贴图保存。
 4. 按下方环境遗留补齐实机矩阵；维护者指定任务优先于这些待验项。
@@ -14,7 +14,7 @@ F01–F12 已实现并按下表记录放行；已实现能力不因环境待验�
 ## v2.0.10 默认 JPEG 与圆角设置
 
 - 默认 JPEG 重置圆角为 0 px 并收起圆角行，切回 PNG 后从 0 px 开始调整。旧 JPEG 配置在加载时迁移。
-- 本地提交主题为 `fix(settings): clear and hide corners for default JPEG`。自动检查、便携包和手动步骤见[默认 JPEG 验证记录](validation/settings/jpeg-corner-v2.0.10.md)。
+- 实现提交为 `f40bc3d`。按用户要求快进合入本地 main 并添加附注标签 `v2.0.10`。[默认 JPEG 验证记录](validation/settings/jpeg-corner-v2.0.10.md)
 
 ## v2.0.9 圆角预览
 
