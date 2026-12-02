@@ -11,6 +11,7 @@ use crate::core::{
 use crate::platform::windows::{
     editor::color_picker::Readout,
     editor::long_capture::{self, Capture, Document, Panel},
+    editor::rounded_frame::{RoundedFrame, SHADE_OPACITY},
     editor::text_input::TextInput,
     editor::toolbar::{self as capture_toolbar, Layout},
     ui::palette,
@@ -63,6 +64,7 @@ pub struct Canvas {
     band_mosaics: Option<PixelRect>,
     mosaics: Vec<(PixelRect, u16)>,
     mosaic_bitmap: Option<(PixelRect, ID2D1Bitmap)>,
+    rounded_frame: Option<(RoundedFrame, ID2D1Bitmap)>,
     brush: ID2D1SolidColorBrush,
     dw: IDWriteFactory,
     text: IDWriteTextFormat,
@@ -104,6 +106,7 @@ impl Canvas {
         self.bitmap = None;
         self.band_bitmap = None;
         self.mosaic_bitmap = None;
+        self.rounded_frame = None;
         self.mosaics.clear();
         self.band_mosaics = None;
     }
@@ -152,6 +155,7 @@ impl Canvas {
                 band_mosaics: None,
                 mosaics: Vec::new(),
                 mosaic_bitmap: None,
+                rounded_frame: None,
                 brush,
                 dw,
                 text,
@@ -305,6 +309,21 @@ impl Canvas {
             .filter(|_| radius > 0.)
             .map(|rect| self.rounded_selection(rect, radius))
             .transpose()?;
+        if let Some((width, height)) = selected.filter(|_| radius > 0.).and_then(PixelRect::size) {
+            let frame = RoundedFrame::new(width, height, radius, self.dark);
+            if self
+                .rounded_frame
+                .as_ref()
+                .is_none_or(|(key, _)| *key != frame)
+            {
+                let raster = frame.raster().map_err(|message| {
+                    windows::core::Error::new(windows::Win32::Foundation::E_FAIL, message)
+                })?;
+                self.rounded_frame = Some((frame, self.image_bitmap(&raster)?));
+            }
+        } else {
+            self.rounded_frame = None;
+        }
         // SAFETY: all drawing resources belong to this UI thread; BeginDraw is always paired with EndDraw.
         unsafe {
             if (scale - self.scale).abs() > 0.001 {
@@ -325,44 +344,23 @@ impl Canvas {
             let h = height as f32;
             if let Some(rect) = selected {
                 let r = self.local(rect);
-                let shade = tone(palette::foreground(false), 0.50);
-                if let Some((_, exterior)) = &rounded {
-                    self.brush.SetColor(&shade);
-                    self.target.FillGeometry(exterior, &self.brush, None);
+                if let Some((frame, bitmap)) = &self.rounded_frame {
+                    self.shade_outside(
+                        w,
+                        h,
+                        D2D_RECT_F {
+                            left: r.left - 1.,
+                            top: r.top - 1.,
+                            right: r.right + 1.,
+                            bottom: r.bottom + 1.,
+                        },
+                    );
+                    frame.draw(&self.target, bitmap, r);
                 } else {
-                    for mask in [
-                        D2D_RECT_F {
-                            left: 0.,
-                            top: 0.,
-                            right: w,
-                            bottom: r.top,
-                        },
-                        D2D_RECT_F {
-                            left: 0.,
-                            top: r.bottom,
-                            right: w,
-                            bottom: h,
-                        },
-                        D2D_RECT_F {
-                            left: 0.,
-                            top: r.top,
-                            right: r.left,
-                            bottom: r.bottom,
-                        },
-                        D2D_RECT_F {
-                            left: r.right,
-                            top: r.top,
-                            right: w,
-                            bottom: r.bottom,
-                        },
-                    ] {
-                        self.fill(mask, shade);
-                    }
-                }
-                if radius == 0. {
+                    self.shade_outside(w, h, r);
                     self.outline(r, radius, 2.5, tone(palette::on_accent(self.dark), 1.));
+                    self.outline(r, radius, 1.5, tone(palette::accent(self.dark), 1.));
                 }
-                self.outline(r, radius, 1.5, tone(palette::accent(self.dark), 1.));
                 if selection.rect.is_some() {
                     for point in Selection::handles(rect) {
                         let x = (i64::from(point.x) - i64::from(self.source.bounds().left)) as f32;
@@ -403,13 +401,13 @@ impl Canvas {
                         right: w,
                         bottom: h,
                     },
-                    tone(palette::foreground(false), 0.50),
+                    tone(palette::foreground(false), SHADE_OPACITY as f32),
                 );
             }
             self.paint_annotations(
                 editor,
                 selection.rect,
-                rounded.as_ref().map(|(mask, _)| mask),
+                rounded.as_ref(),
                 editing,
                 (&text_layouts, &geometry),
             );
@@ -556,30 +554,42 @@ impl Canvas {
             tone(palette::muted(dark), 1.),
         );
     }
-    fn rounded_selection(
-        &self,
-        rect: PixelRect,
-        radius: f32,
-    ) -> Result<(ID2D1Geometry, ID2D1GeometryGroup)> {
-        // SAFETY: geometries use the canvas's UI-thread factory. The group retains both inputs.
+    fn rounded_selection(&self, rect: PixelRect, radius: f32) -> Result<ID2D1Geometry> {
+        // SAFETY: the geometry uses the canvas's UI-thread factory.
         unsafe {
-            let interior: ID2D1Geometry = self
+            Ok(self
                 .factory
                 .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
                     rect: self.local(rect),
                     radiusX: radius,
                     radiusY: radius,
                 })?
-                .into();
-            let desktop: ID2D1Geometry = self
-                .factory
-                .CreateRectangleGeometry(&self.local(self.bounds()))?
-                .into();
-            let exterior = self.factory.CreateGeometryGroup(
-                D2D1_FILL_MODE_ALTERNATE,
-                &[Some(desktop), Some(interior.clone())],
-            )?;
-            Ok((interior, exterior))
+                .into())
+        }
+    }
+
+    fn shade_outside(&self, width: f32, height: f32, rect: D2D_RECT_F) {
+        let shade = tone(palette::foreground(false), SHADE_OPACITY as f32);
+        let top = rect.top.clamp(0., height);
+        let bottom = rect.bottom.clamp(0., height);
+        for (left, top, right, bottom) in [
+            (0., 0., width, top),
+            (0., bottom, width, height),
+            (0., top, rect.left.min(width), bottom),
+            (rect.right.max(0.), top, width, bottom),
+        ] {
+            if left >= right || top >= bottom {
+                continue;
+            }
+            self.fill(
+                D2D_RECT_F {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                },
+                shade,
+            );
         }
     }
     fn paint_toolbar(
@@ -1329,7 +1339,7 @@ impl Canvas {
                 M32: viewport.top - view.offset as f32 * view.scale,
             });
             if let Some((_, bitmap)) = self.band_bitmap.as_ref() {
-                if let Some((mask, _)) = &rounded {
+                if let Some(mask) = &rounded {
                     let params = D2D1_LAYER_PARAMETERS1 {
                         contentBounds: self.local(band),
                         geometricMask: std::mem::ManuallyDrop::new(Some(mask.clone())),

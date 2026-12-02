@@ -2,6 +2,7 @@
 pub(super) mod color_picker;
 pub(super) mod long_capture;
 pub(super) mod render;
+mod rounded_frame;
 pub(super) mod text_input;
 pub(super) mod toolbar;
 use crate::core::{

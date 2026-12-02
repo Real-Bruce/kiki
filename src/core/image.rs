@@ -292,7 +292,7 @@ impl Image {
 
 /// Area of a rectangle in the first quadrant covered by a circle at the origin.
 /// The arc crosses the rectangle from its top edge (y1) to its bottom edge (y0).
-fn arc_pixel_area(radius: f64, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
+pub(crate) fn arc_pixel_area(radius: f64, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
     let radius_squared = radius * radius;
     let circle_x = |y: f64| (radius_squared - y * y).sqrt();
     let full_until = circle_x(y1).clamp(x0, x1);

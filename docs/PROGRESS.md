@@ -1,15 +1,20 @@
 # 当前进度
 
-更新时间：2026-12-02。圆角修复分支当前源码为 **v2.0.8 候选**，自动检查与便携包核对通过，真机由用户验收。最近本地标记版本为 **v2.0.7**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+更新时间：2026-12-02。圆角修复分支当前源码为 **v2.0.9 候选**，自动检查与便携包核对通过，真机由用户验收。最近本地标记版本为 **v2.0.7**（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 当前状态与下一步
 
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 
-1. v2.0.8 候选修订圆角选区描边和输出覆盖率，默认与全特性串行测试各 93 项通过、7 项跳过。下一步由用户复验浅深预览与保存效果。[圆角验证记录及手动步骤](validation/output/rounded-edge-v2.0.8.md)
+1. v2.0.8 真机复验中，用户确认圆角略有改善，预览四角仍可见锯齿。v2.0.9 候选改为一次合成圆角遮罩和描边，默认与全特性串行测试各 95 项通过、7 项跳过。下一步由用户复验浅深预览。[预览对照及验证步骤](validation/capture/rounded-preview-v2.0.9.md)
 2. 用 v1.0.24 在附件中的 IDE 预览复测框内外滚动，并在多图 README 中继续复验短选区配合 Shift 参考框跨越留白的拼接效果。Codex 内置浏览器 Daily 漏段仍待独立定位。 [实时遮罩实拍](validation/long-capture/long-capture-v1.0.24.md) · [参考框验证](validation/long-capture/long-capture-v1.0.23.md) · [多图排查](validation/long-capture/multi-image-v1.0.22.md) · [Daily 失败样本](validation/long-capture/long-capture-v1.0.3.md)
 3. 补验普通框选后直接保存和复制至外部应用，以及贴图复制按钮；本次已补验框选后贴图和贴图保存。
 4. 按下方环境遗留补齐实机矩阵；维护者指定任务优先于这些待验项。
+
+## v2.0.9 圆角预览
+
+- 以实际像素覆盖面积混合边线和遮罩，再合成到桌面底图。缓存按半径、位图尺寸及主题复用。已检查离屏 79 px 圆弧像素、拼接和 Release ZIP。
+- 本地提交主题为 `fix(capture): composite rounded preview edges once`，验证样张、计时及实机待验范围见[圆角选框边缘](validation/capture/rounded-preview-v2.0.9.md)。
 
 ## v2.0.8 圆角边缘
 
