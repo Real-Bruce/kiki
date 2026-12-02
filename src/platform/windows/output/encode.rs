@@ -236,6 +236,50 @@ mod tests {
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(directory).unwrap();
     }
+    #[test]
+    fn rounded_png_preserves_coverage_where_the_arc_meets_the_straight_edge() {
+        use crate::core::annotation::Editor;
+        use crate::platform::windows::output::composition;
+
+        let bounds = PixelRect {
+            left: -200,
+            top: -100,
+            right: 721,
+            bottom: 373,
+        };
+        let mut source = Image::new(bounds).unwrap();
+        for pixel in source.pixels_mut().chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[86, 95, 54, 255]);
+        }
+        let image = composition::render(&source, bounds, &Editor::default(), 79).unwrap();
+        let file = std::env::temp_dir().join(format!("kiki-rounded-{}.png", std::process::id()));
+        save(&image, &file, OutputFormat::Png).unwrap();
+        let (size, pixels) = decode_file(&file);
+        std::fs::remove_file(&file).unwrap();
+
+        assert_eq!(size, (921, 473));
+        assert_eq!(pixels, image.pixels());
+        let pixel = |x: usize, y: usize| &pixels[(y * 921 + x) * 4..][..4];
+        for ((x, y), alpha) in [
+            ((0, 0), 0),
+            ((69, 0), 109),
+            ((76, 0), 245),
+            ((77, 0), 251),
+            ((78, 0), 254),
+            ((79, 0), 255),
+            ((79, 79), 255),
+        ] {
+            let expected = if alpha == 0 {
+                [0; 4]
+            } else {
+                [86, 95, 54, alpha]
+            };
+            for (x, y) in [(x, y), (920 - x, y), (x, 472 - y), (920 - x, 472 - y)] {
+                assert_eq!(pixel(x, y), expected, "pixel ({x}, {y})");
+            }
+        }
+    }
+
     pub(in crate::platform::windows) fn decode_file(file: &Path) -> ((u32, u32), Vec<u8>) {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<u16> = file.as_os_str().encode_wide().chain(Some(0)).collect();

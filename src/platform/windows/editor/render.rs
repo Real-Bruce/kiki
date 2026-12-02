@@ -359,7 +359,9 @@ impl Canvas {
                         self.fill(mask, shade);
                     }
                 }
-                self.outline(r, radius, 2.5, tone(palette::on_accent(self.dark), 1.));
+                if radius == 0. {
+                    self.outline(r, radius, 2.5, tone(palette::on_accent(self.dark), 1.));
+                }
                 self.outline(r, radius, 1.5, tone(palette::accent(self.dark), 1.));
                 if selection.rect.is_some() {
                     for point in Selection::handles(rect) {

@@ -244,7 +244,7 @@ impl Image {
     /// Mask a finished straight-alpha image in place. Only the four corner tiles
     /// can change. Preserve RGB on partially covered pixels to avoid dark fringes.
     pub fn round_corners(&mut self, configured: u16) {
-        let radius = self.bounds.corner_radius(configured);
+        let radius = f64::from(self.bounds.corner_radius(configured));
         if radius == 0. {
             return;
         }
@@ -255,40 +255,31 @@ impl Image {
         let radius_squared = radius * radius;
         for y in 0..extent {
             for x in 0..extent {
-                let dx = radius - x as f32;
-                let dy = radius - y as f32;
+                let dx = radius - x as f64;
+                let dy = radius - y as f64;
                 if dx * dx + dy * dy <= radius_squared {
                     continue;
                 }
                 let near_x = (dx - 1.).max(0.);
                 let near_y = (dy - 1.).max(0.);
-                let coverage = if near_x * near_x + near_y * near_y >= radius_squared {
-                    0
+                // An odd center row or column is shared by two corner tiles.
+                // Integrate the part on this side of the center, then count the
+                // other identical part before rounding the pixel's alpha.
+                let columns = (width - 2 * x).min(2);
+                let rows = (height - 2 * y).min(2);
+                let tile_area = (dx - near_x) * (dy - near_y);
+                let inside_area = if near_x * near_x + near_y * near_y >= radius_squared {
+                    0.
                 } else {
-                    // Supersample just the pixels crossed by the arc.
-                    let mut inside = 0;
-                    let span_x = (width - 2 * x) as f32;
-                    let span_y = (height - 2 * y) as f32;
-                    for sy in 0..8 {
-                        let sy = (sy as f32 + 0.5) / 8.;
-                        let b = (dy - sy.min(span_y - sy)).max(0.);
-                        for sx in 0..8 {
-                            let sx = (sx as f32 + 0.5) / 8.;
-                            let a = (dx - sx.min(span_x - sx)).max(0.);
-                            inside += u16::from(a * a + b * b <= radius_squared);
-                        }
-                    }
-                    inside
+                    arc_pixel_area(radius, near_x, dx, near_y, dy)
                 };
-                // The mirrored row or column can coincide on an odd short side.
-                for row in [y, height - y - 1]
-                    .into_iter()
-                    .take((height - 2 * y).min(2))
-                {
-                    for column in [x, width - x - 1].into_iter().take((width - 2 * x).min(2)) {
+                let coverage =
+                    (1. - (tile_area - inside_area) * (4 / (rows * columns)) as f64).clamp(0., 1.);
+                for row in [y, height - y - 1].into_iter().take(rows) {
+                    for column in [x, width - x - 1].into_iter().take(columns) {
                         let offset = row * stride + column * 4;
                         let pixel = &mut self.pixels[offset..offset + 4];
-                        pixel[3] = ((u16::from(pixel[3]) * coverage + 32) / 64) as u8;
+                        pixel[3] = (f64::from(pixel[3]) * coverage).round() as u8;
                         if pixel[3] == 0 {
                             pixel.fill(0);
                         }
@@ -297,6 +288,20 @@ impl Image {
             }
         }
     }
+}
+
+/// Area of a rectangle in the first quadrant covered by a circle at the origin.
+/// The arc crosses the rectangle from its top edge (y1) to its bottom edge (y0).
+fn arc_pixel_area(radius: f64, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
+    let radius_squared = radius * radius;
+    let circle_x = |y: f64| (radius_squared - y * y).sqrt();
+    let full_until = circle_x(y1).clamp(x0, x1);
+    let arc_until = circle_x(y0).clamp(x0, x1);
+    let primitive = |x: f64| (x * circle_x(x) + radius_squared * (x / radius).asin()) * 0.5;
+    // A full-height strip, followed by the integral of sqrt(r² - x²) - y0.
+    (full_until - x0) * (y1 - y0) + primitive(arc_until)
+        - primitive(full_until)
+        - (arc_until - full_until) * y0
 }
 
 #[cfg(test)]
@@ -399,7 +404,82 @@ mod tests {
         tiny.round_corners(256);
         assert_eq!(tiny.bounds().corner_radius(256), 0.5);
         assert_eq!(&tiny.pixels()[..3], &[60, 100, 200]);
-        assert!((190..=220).contains(&tiny.pixels()[3]));
+        assert_eq!(tiny.pixels()[3], 200);
+    }
+
+    #[test]
+    fn rounded_mask_counts_both_corners_in_shared_pixels() {
+        for (width, height, expected) in [
+            (1, 7, &[228, 255, 255, 255, 255, 255, 228][..]),
+            (7, 1, &[228, 255, 255, 255, 255, 255, 228]),
+            (3, 3, &[139, 248, 139, 248, 255, 248, 139, 248, 139]),
+        ] {
+            let mut image = Image::new(PixelRect {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            })
+            .unwrap();
+            image.pixels_mut().fill(255);
+            image.round_corners(256);
+            assert!(
+                image
+                    .pixels()
+                    .chunks_exact(4)
+                    .map(|p| p[3])
+                    .eq(expected.iter().copied())
+            );
+        }
+    }
+
+    #[test]
+    fn rounded_arc_matches_numerically_integrated_coverage() {
+        const RADIUS: u16 = 79;
+        const WIDTH: usize = 921;
+        const HEIGHT: usize = 473;
+        let mut image = Image::new(PixelRect {
+            left: 0,
+            top: 0,
+            right: WIDTH as i32,
+            bottom: HEIGHT as i32,
+        })
+        .unwrap();
+        for pixel in image.pixels_mut().chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[12, 34, 56, 128]);
+        }
+        image.round_corners(RADIUS);
+        let radius = f64::from(RADIUS);
+        let edge = |x: f64| radius - (radius * radius - (radius - x).powi(2)).sqrt();
+        let pixel = |x: usize, y: usize| &image.pixels()[(y * WIDTH + x) * 4..][..4];
+        for y in 0..usize::from(RADIUS) {
+            for x in 0..usize::from(RADIUS) {
+                let bottom = y as f64 + 1.;
+                // Integrate the vertical overlap along x by the midpoint rule.
+                let covered = if edge(x as f64) <= y as f64 {
+                    1.
+                } else if edge(x as f64 + 1.) >= bottom {
+                    0.
+                } else {
+                    const STEPS: usize = 8192;
+                    (0..STEPS)
+                        .map(|i| {
+                            let pos = x as f64 + (i as f64 + 0.5) / STEPS as f64;
+                            (bottom - edge(pos)).clamp(0., 1.)
+                        })
+                        .sum::<f64>()
+                        / STEPS as f64
+                };
+                let expected = (128. * covered).round() as u8;
+                let actual = pixel(x, y);
+                assert!(actual[3].abs_diff(expected) <= 1, "pixel ({x}, {y})");
+                let rgb = if actual[3] == 0 { [0; 3] } else { [12, 34, 56] };
+                assert_eq!(&actual[..3], &rgb);
+                assert_eq!(actual, pixel(WIDTH - 1 - x, y));
+                assert_eq!(actual, pixel(x, HEIGHT - 1 - y));
+                assert_eq!(actual, pixel(WIDTH - 1 - x, HEIGHT - 1 - y));
+            }
+        }
     }
     #[test]
     fn composition_preserves_transparent_gap_and_negative_origin() {
