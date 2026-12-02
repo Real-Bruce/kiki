@@ -1,5 +1,9 @@
 # 版本变更
 
+## 2.0.10（候选）
+
+- 默认保存格式切为 JPEG 时，圆角归零并收起圆角预览、滑杆和读数。切回 PNG 后从 0 px 重新调整。[验证记录](validation/settings/jpeg-corner-v2.0.10.md)
+
 ## 2.0.9（候选）
 
 - 将截图预览的圆角遮罩与边线按像素覆盖面积一次合成，改善四角的颜色过渡。[对照样张与验收步骤](validation/capture/rounded-preview-v2.0.9.md)

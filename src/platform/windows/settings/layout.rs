@@ -1,7 +1,7 @@
 //! Settings page geometry shared by native control positioning and canvas painting.
 use super::render::Paragraph;
 use crate::core::annotation::Tool;
-use crate::core::config::{CaptureParameter, Config};
+use crate::core::config::{CaptureParameter, Config, OutputFormat};
 use crate::platform::windows::app::startup;
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 
@@ -37,6 +37,7 @@ pub fn parameter_visible(parameter: CaptureParameter, cfg: &Config) -> bool {
         CaptureParameter::TextSize => Tool::Text,
         CaptureParameter::MosaicSize => Tool::Mosaic,
         CaptureParameter::SequenceSize => Tool::Sequence,
+        CaptureParameter::CornerRadius => return cfg.output_format == OutputFormat::Png,
         _ => return true,
     };
     tool.index().is_some_and(|index| cfg.capture_tools[index])
@@ -193,32 +194,39 @@ impl Page {
                     }
                 }
                 p.divider();
-                p.heading("保存与圆角");
+                let show_corners = parameter_visible(CaptureParameter::CornerRadius, cfg);
+                p.heading(if show_corners {
+                    "保存与圆角"
+                } else {
+                    "保存"
+                });
                 p.text("默认保存格式", 0, p.width - 126, Tone::Normal);
                 p.control(OUTPUT_FORMAT, p.width - 116, (ROW - 36) / 2, 116, 36);
                 p.y += ROW;
-                let split = p.width / 2;
-                let preview_width = split * 3 / 5;
-                let preview_height = preview_width * 2 / 3;
-                let row_height = preview_height + 32;
-                p.items.push(Item::CornerPreview(p.rect(
-                    (split - preview_width) / 2,
-                    16,
-                    preview_width,
-                    preview_height,
-                )));
-                p.control(
-                    PARAMETER_SLIDER + 4,
-                    split,
-                    (row_height - 28) / 2,
-                    p.width - split - 78,
-                    28,
-                );
-                p.items.push(Item::ParameterValue(
-                    PARAMETER_SLIDER + 4,
-                    p.rect(p.width - 72, (row_height - 28) / 2, 72, 28),
-                ));
-                p.y += row_height;
+                if show_corners {
+                    let split = p.width / 2;
+                    let preview_width = split * 3 / 5;
+                    let preview_height = preview_width * 2 / 3;
+                    let row_height = preview_height + 32;
+                    p.items.push(Item::CornerPreview(p.rect(
+                        (split - preview_width) / 2,
+                        16,
+                        preview_width,
+                        preview_height,
+                    )));
+                    p.control(
+                        PARAMETER_SLIDER + 4,
+                        split,
+                        (row_height - 28) / 2,
+                        p.width - split - 78,
+                        28,
+                    );
+                    p.items.push(Item::ParameterValue(
+                        PARAMETER_SLIDER + 4,
+                        p.rect(p.width - 72, (row_height - 28) / 2, 72, 28),
+                    ));
+                    p.y += row_height;
+                }
                 p.rule();
                 p.control(RESET_CAPTURE, 0, 0, 152, 36);
                 p.y += 36;
@@ -654,6 +662,27 @@ mod tests {
                 })
                 .unwrap();
             let corner_slider = bounds(&closed, PARAMETER_SLIDER + 4).unwrap();
+            let mut jpeg = cfg.clone();
+            jpeg.set_output_format(OutputFormat::Jpeg);
+            let jpeg_page = Page::new(width, (2, false), &jpeg, &startup, true, None, &factory);
+            assert!(bounds(&jpeg_page, PARAMETER_SLIDER + 4).is_none());
+            assert!(
+                !jpeg_page.items.iter().any(|item| matches!(
+                    item,
+                    Item::CornerPreview(_) | Item::ParameterValue(424, _)
+                ))
+            );
+            let removed = corner.h + 32;
+            assert_eq!(closed.end - jpeg_page.end, removed);
+            assert_eq!(
+                bounds(&closed, OUTPUT_FORMAT).unwrap().y,
+                bounds(&jpeg_page, OUTPUT_FORMAT).unwrap().y
+            );
+            assert_eq!(
+                bounds(&closed, RESET_CAPTURE).unwrap().y
+                    - bounds(&jpeg_page, RESET_CAPTURE).unwrap().y,
+                removed
+            );
             assert_eq!(corner_slider.x, closed.left + closed.width / 2);
             assert_eq!(corner.w, (closed.width / 2) * 3 / 5);
             assert!((2 * (corner.x - closed.left) + corner.w - closed.width / 2).abs() <= 1);

@@ -1,5 +1,5 @@
 //! Retained Direct2D surface and palette for the settings window.
-use crate::core::{config::OutputFormat, geometry::PixelRect, selection::PixelPoint};
+use crate::core::{geometry::PixelRect, selection::PixelPoint};
 pub use crate::platform::windows::ui::palette::*;
 use crate::platform::windows::{
     editor::toolbar::Layout,
@@ -397,13 +397,7 @@ impl Canvas {
                 .DrawRoundedRectangle(&panel, &self.brush, 1., None);
         }
     }
-    pub fn corner_preview(
-        &self,
-        [x, y, width, height]: [f32; 4],
-        configured: u16,
-        format: OutputFormat,
-        dark: bool,
-    ) {
+    pub fn corner_preview(&self, [x, y, width, height]: [f32; 4], configured: u16, dark: bool) {
         let cell = 12.;
         let rows = (height / cell).ceil() as i32;
         let columns = (width / cell).ceil() as i32;
@@ -427,9 +421,6 @@ impl Canvas {
         let image_height = image_width * 2. / 3.;
         let x = x + (width - image_width) / 2.;
         let y = y + (height - image_height) / 2.;
-        if format == OutputFormat::Jpeg {
-            self.fill(x, y, image_width, image_height, 0xffffff);
-        }
         let radius = f32::from(configured) * image_height / 512.;
         // SAFETY: the settings window owns the brush and target during this paint.
         unsafe {

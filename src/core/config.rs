@@ -221,6 +221,13 @@ impl Default for Config {
     }
 }
 impl Config {
+    pub fn set_output_format(&mut self, format: OutputFormat) {
+        self.output_format = format;
+        if format == OutputFormat::Jpeg {
+            self.corner_radius = 0;
+        }
+    }
+
     pub fn reset_capture_defaults(&mut self) {
         let defaults = Self::default();
         self.show_hints = defaults.show_hints;
@@ -247,6 +254,9 @@ impl Config {
         }
         if self.corner_radius > MAX_CORNER_RADIUS {
             return Err("截图圆角半径超出支持范围".into());
+        }
+        if self.output_format == OutputFormat::Jpeg && self.corner_radius != 0 {
+            return Err("默认保存格式为 JPEG 时，圆角半径须为 0 px。".into());
         }
         let (min, max) = CaptureParameter::MosaicSize.bounds();
         if !(min..=max).contains(&self.mosaic_size) {
@@ -389,8 +399,11 @@ impl Config {
                 }
             }
         }
+        let normalize_corners =
+            config.output_format == OutputFormat::Jpeg && config.corner_radius != 0;
+        config.set_output_format(config.output_format);
         config.validate()?;
-        Ok((config, legacy))
+        Ok((config, legacy || normalize_corners))
     }
 }
 
@@ -462,6 +475,35 @@ mod tests {
             Config::decode("version=1\n").unwrap(),
             (Config::default(), true)
         );
+    }
+    #[test]
+    fn jpeg_settings_clear_stored_corners_and_rewrite_older_preferences() {
+        let mut config = Config {
+            corner_radius: 79,
+            ..Config::default()
+        };
+        config.set_output_format(OutputFormat::Png);
+        assert_eq!(config.corner_radius, 79);
+        config.set_output_format(OutputFormat::Jpeg);
+        assert_eq!(config.corner_radius, 0);
+        config.set_output_format(OutputFormat::Png);
+        assert_eq!(config.corner_radius, 0);
+
+        for fields in [
+            "output_format=jpeg\ncorner_radius=79",
+            "corner_radius=79\noutput_format=jpeg",
+        ] {
+            let (loaded, migrate) =
+                Config::decode(&format!("version=2\ntheme=dark\n{fields}")).unwrap();
+            assert!(migrate);
+            assert_eq!(loaded.theme, Theme::Dark);
+            assert_eq!(loaded.output_format, OutputFormat::Jpeg);
+            assert_eq!(loaded.corner_radius, 0);
+            assert_eq!(
+                Config::decode(&loaded.encode().unwrap()).unwrap(),
+                (loaded, false)
+            );
+        }
     }
     #[test]
     fn migration_preserves_v1_values_and_v2_unknown_fields() {

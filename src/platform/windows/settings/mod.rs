@@ -1046,7 +1046,6 @@ fn paint(hwnd: HWND, dc: HDC, p: *mut State) -> Result<()> {
                     c.corner_preview(
                         [r.x as f32, r.y as f32 - offset, r.w as f32, r.h as f32],
                         config.corner_radius,
-                        config.output_format,
                         dark,
                     );
                 }
@@ -1245,9 +1244,7 @@ fn choose_output_format(hwnd: HWND, selected: OutputFormat) -> std::result::Resu
         2 => OutputFormat::Jpeg,
         _ => return Ok(()),
     };
-    let mut config = preferences::current();
-    config.output_format = format;
-    preferences::update(config)
+    preferences::set_output_format(format)
 }
 fn set_parameter_value(parent: HWND, parameter: CaptureParameter, value: u16) {
     // SAFETY: this function is called by live settings controls on the window thread.
@@ -2259,6 +2256,32 @@ mod tests {
                 "256 px"
             );
             let corner_slider = GetDlgItem(Some(hwnd), i32::from(PARAMETER_SLIDER + 4)).unwrap();
+            scroll_to(hwnd, state, (*state).max_scroll);
+            let visible = |child| GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE.0 as isize != 0;
+            assert!(visible(corner_slider));
+            preferences::set_output_format(OutputFormat::Jpeg).unwrap();
+            refresh();
+            assert!(!visible(corner_slider));
+            assert_eq!(preferences::current().output_format, OutputFormat::Jpeg);
+            assert_eq!(preferences::current().corner_radius, 0);
+            SendMessageW(
+                corner_slider,
+                WM_KEYDOWN,
+                Some(WPARAM(VK_END.0 as usize)),
+                None,
+            );
+            assert_eq!(preferences::current().corner_radius, 0);
+            preferences::set_output_format(OutputFormat::Png).unwrap();
+            refresh();
+            scroll_to(hwnd, state, (*state).max_scroll);
+            assert!(visible(corner_slider));
+            assert_eq!((*state).parameter_values[4], Some(0));
+            SendMessageW(
+                corner_slider,
+                WM_KEYDOWN,
+                Some(WPARAM(VK_END.0 as usize)),
+                None,
+            );
             SendMessageW(
                 corner_slider,
                 WM_KEYDOWN,

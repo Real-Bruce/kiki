@@ -2641,7 +2641,7 @@ mod tests {
     }
     #[test]
     fn reset_capture_defaults_preserves_active_editor_and_seeds_next_preview() {
-        use crate::core::config::{Config, Key, OutputFormat, Theme};
+        use crate::core::config::{Config, Key, Theme};
         use crate::platform::windows::{
             settings::config_store::Disk,
             settings::preferences::{self, SaveStatus},
@@ -2658,7 +2658,6 @@ mod tests {
             stroke_widths: [9, 12, 14],
             text_size: 47,
             corner_radius: 62,
-            output_format: OutputFormat::Jpeg,
             last_directory: Some(r"C:\kiki-output".into()),
             ..Config::default()
         };

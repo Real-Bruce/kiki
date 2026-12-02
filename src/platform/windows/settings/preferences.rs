@@ -1,5 +1,5 @@
 //! UI-thread preference state; disk IO is delegated to one bounded writer.
-use crate::core::config::{CaptureParameter, Config, Theme};
+use crate::core::config::{CaptureParameter, Config, OutputFormat, Theme};
 use crate::platform::windows::{
     app::hotkey::Registration,
     settings::config_store::{self, Disk, Writer},
@@ -141,6 +141,12 @@ pub fn matches(id: usize) -> bool {
 }
 pub fn update(config: Config) -> std::result::Result<(), String> {
     update_config(config, false, CHANGED)
+}
+
+pub(super) fn set_output_format(format: OutputFormat) -> std::result::Result<(), String> {
+    let mut config = current();
+    config.set_output_format(format);
+    update(config)
 }
 
 pub fn reset_capture_defaults() -> std::result::Result<(), String> {
