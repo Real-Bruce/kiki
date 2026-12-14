@@ -6,7 +6,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-14
 
-**M2.2 跨屏框选与成图已交付 `M2.2-57b6414-4`，等待 [U2-2 亲测](validation/macos/README.md#u2)**。M2.1 已通过 U2-1。下一项为 [M2.3 矩形与画笔](MACOS_DEVELOPMENT_PLAN.md#m2)。
+**M2.2 跨屏框选与成图已通过用户 U2-2 验收**。下一项为 [M2.3 矩形与画笔](MACOS_DEVELOPMENT_PLAN.md#m2)。
 
 | 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
 | --- | --- | --- | --- | --- |
@@ -15,13 +15,13 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 | M1.1 共享核心 | 已实现 | 原 49 项测试清单一致，默认及全特性均通过，Windows 目标类型检查通过 | 随 M1 交付 | `kiki-core` 独立。[迁移核对](validation/macos/m1-1-core.md) |
 | M1.2–M1.4 框选、箭头与输出 | 已实现 | Rust 57 项、Swift 6 项、Release 包检查通过 | 用户通过 | `0.2.0 (2)`，源码 `9e7d4ae`。当前屏框选与调整、箭头及撤销重做、剪贴板 PNG 和另存 PNG。[构建与验证](validation/macos/m1-9e7d4ae-2.md) |
 | M2.1 窗口和屏幕选取 | 已实现 | Rust 59 项、Swift 8 项、Release 包检查通过 | 用户通过 U2-1 | `0.3.0 (3)`，源码 `8f22d83`。[构建与验证](validation/macos/m2-1-8f22d83-3.md) |
-| M2.2 跨屏框选与成图 | 已实现 | Rust 62 项、Swift 10 项、Release 包检查通过 | 待用户 U2-2 验证 | `0.4.0 (4)`，源码 `57b6414`。[构建与验证](validation/macos/m2-2-57b6414-4.md) |
+| M2.2 跨屏框选与成图 | 已实现 | Rust 62 项、Swift 10 项、Release 包检查通过 | 用户通过 U2-2 | `0.4.0 (4)`，源码 `57b6414`。[构建与验证](validation/macos/m2-2-57b6414-4.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
 本机为 arm64、macOS 27.0.1、Swift 6.4、SDK 27.0。Command Line Tools 可独立编译 SwiftUI，`xcodebuild -version` 返回 1。固定版 Rust 安装在仓库忽略的构建目录。
 
-初稿 `e6c63ef` 与修订 `e2891ef` 记录了[界面评审](design/macos/README.md)和[技术方案](MACOS_PLAN.md)。离线浅深色稿已核对，真实界面、编辑快捷键与跨屏成图策略待用户验证。Windows 版本、功能和标签不变。
+初稿 `e6c63ef` 与修订 `e2891ef` 记录了[界面评审](design/macos/README.md)和[技术方案](MACOS_PLAN.md)。离线浅深色稿已核对，后续按阶段记录真实界面和编辑操作的用户验收。
 
 ## Windows 当前状态与下一步
 
