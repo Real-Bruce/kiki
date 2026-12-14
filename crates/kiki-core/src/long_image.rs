@@ -129,7 +129,7 @@ fn reliable_overlap(old: &[RowKey], new: &[RowKey]) -> bool {
 }
 
 impl Stitcher {
-    #[cfg(any(test, feature = "diagnostics"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(image: Image) -> Result<Self, String> {
         let output = image.bounds();
         Self::with_output(image, output)
@@ -166,7 +166,7 @@ impl Stitcher {
         })
     }
 
-    #[cfg(any(test, feature = "diagnostics"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn image(&self) -> &Image {
         &self.image
     }
@@ -301,7 +301,7 @@ impl Stitcher {
     }
 }
 
-#[cfg(any(test, feature = "diagnostics"))]
+#[cfg(any(test, feature = "test-support"))]
 pub fn thumbnail(source: &Image) -> Result<Image, String> {
     thumbnail_region(source, source.bounds())
 }
@@ -374,7 +374,7 @@ impl View {
     }
 }
 
-#[cfg(any(test, feature = "diagnostics"))]
+#[cfg(any(test, feature = "test-support"))]
 pub fn fixture(width: i32, top: i32, height: i32) -> Image {
     let Ok(mut image) = Image::new(PixelRect {
         left: 0,

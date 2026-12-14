@@ -23,8 +23,8 @@
 
 | 源码 | 职责 |
 | --- | --- |
-| [src/core/annotation.rs](../../src/core/annotation.rs) | 对象、命中、编辑与历史 |
-| [src/core/config.rs](../../src/core/config.rs) | 参数范围与默认值 |
+| [crates/kiki-core/src/annotation.rs](../../crates/kiki-core/src/annotation.rs) | 对象、命中、编辑与历史 |
+| [crates/kiki-core/src/config.rs](../../crates/kiki-core/src/config.rs) | 参数范围与默认值 |
 | [src/platform/windows/ui/parameter_control.rs](../../src/platform/windows/ui/parameter_control.rs) | 滑杆与数值输入 |
 | [src/platform/windows/editor/text_input.rs](../../src/platform/windows/editor/text_input.rs) | 中文 IME 与文本编辑 |
 | [src/platform/windows/graphics/annotation.rs](../../src/platform/windows/graphics/annotation.rs) | 标注绘制 |

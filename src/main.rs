@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
-mod core;
+use kiki_core as core;
+
 mod platform;
 
 fn main() -> std::process::ExitCode {

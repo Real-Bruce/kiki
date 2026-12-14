@@ -18,7 +18,7 @@
 
 | 源码 | 职责 |
 | --- | --- |
-| [src/core/config.rs](../../src/core/config.rs) | 配置、默认值与迁移 |
+| [crates/kiki-core/src/config.rs](../../crates/kiki-core/src/config.rs) | 配置、默认值与迁移 |
 | [src/platform/windows/settings/mod.rs](../../src/platform/windows/settings/mod.rs) | 设置交互 |
 | [src/platform/windows/settings/layout.rs](../../src/platform/windows/settings/layout.rs) | 布局与滚动 |
 | [src/platform/windows/settings/render.rs](../../src/platform/windows/settings/render.rs) | 整帧绘制与主题 |

@@ -23,7 +23,7 @@ cargo build --release --locked
 
 | 路径 | 职责 |
 | --- | --- |
-| src/core | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
+| crates/kiki-core/src | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
 | src/platform/windows | 捕获、窗口、绘制、输入、输出、设置与资源管理 |
 | resources | 编译和分发使用的图标、清单、许可原文 |
 | scripts | 打包、区域验证和性能采样；应用版本统一来自根目录 VERSION |

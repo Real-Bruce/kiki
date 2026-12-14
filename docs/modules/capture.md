@@ -21,9 +21,9 @@
 
 | 源码 | 职责 |
 | --- | --- |
-| [src/core/geometry.rs](../../src/core/geometry.rs) | 物理坐标与边界 |
-| [src/core/selection.rs](../../src/core/selection.rs) | 选区与拖动 |
-| [src/core/session.rs](../../src/core/session.rs) | 会话与取消 |
+| [crates/kiki-core/src/geometry.rs](../../crates/kiki-core/src/geometry.rs) | 物理坐标与边界 |
+| [crates/kiki-core/src/selection.rs](../../crates/kiki-core/src/selection.rs) | 选区与拖动 |
+| [crates/kiki-core/src/session.rs](../../crates/kiki-core/src/session.rs) | 会话与取消 |
 | [src/platform/windows/capture/mod.rs](../../src/platform/windows/capture/mod.rs) | 冻结图像捕获 |
 | [src/platform/windows/capture/window_targets.rs](../../src/platform/windows/capture/window_targets.rs) | 可见窗口识别 |
 | [src/platform/windows/editor/toolbar.rs](../../src/platform/windows/editor/toolbar.rs) | 工具条动作与布局 |

@@ -31,10 +31,15 @@ dependencies = [
 name = "kiki"
 version = "0.0.0"
 dependencies = [
+ "kiki-core",
  "windows",
  "windows-core",
  "windows-numerics",
 ]
+
+[[package]]
+name = "kiki-core"
+version = "0.0.0"
 
 [[package]]
 name = "kiki-macos"

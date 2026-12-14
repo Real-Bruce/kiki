@@ -1,0 +1,10 @@
+[package]
+name = "kiki-core"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[features]
+diagnostics = ["test-support"]
+test-support = []

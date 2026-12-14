@@ -530,7 +530,7 @@ impl Editor {
     pub fn can_undo(&self) -> bool {
         (!self.undo.is_empty() || self.parameter_before.is_some()) && !self.active()
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty() && !self.active() && self.parameter_before.is_none()
     }
@@ -787,7 +787,7 @@ impl Editor {
             None
         })
     }
-    #[cfg(any(test, feature = "diagnostics"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn begin(
         &mut self,
         p: PixelPoint,

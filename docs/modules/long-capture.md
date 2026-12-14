@@ -19,7 +19,7 @@
 
 | 源码 | 职责 |
 | --- | --- |
-| [src/core/long_image.rs](../../src/core/long_image.rs) | 重叠匹配、追加与容量限制 |
+| [crates/kiki-core/src/long_image.rs](../../crates/kiki-core/src/long_image.rs) | 重叠匹配、追加与容量限制 |
 | [src/platform/windows/editor/long_capture.rs](../../src/platform/windows/editor/long_capture.rs) | 采集、预览与静态编辑 |
 | [src/platform/windows/capture/mod.rs](../../src/platform/windows/capture/mod.rs) | 捕获资源 |
 | [src/platform/windows/capture/tests.rs](../../src/platform/windows/capture/tests.rs) | 原生滚动捕获回归 |

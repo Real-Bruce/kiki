@@ -35,7 +35,7 @@
 ```text
 Cargo.toml                 根 Windows 包兼工作区入口
 src/platform/windows/      现有 Windows 实现
-crates/kiki-core/          从 src/core 迁出并保留原测试，rlib
+crates/kiki-core/          平台无关的实现和测试，rlib
 crates/kiki-macos/         macOS 系统适配和 C 接口，staticlib
 macos/Kiki.xcodeproj/      应用目标、签名、资源与部署版本
 macos/Kiki/                SwiftUI 场景、窗口适配、桥接封装
@@ -43,7 +43,7 @@ macos/KikiLogicTests/      无应用宿主的 Swift 单测与混合调用测试
 ```
 
 - [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../src/main.rs)直接启动 Windows，[build.rs](../build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
-- Windows 包继续使用 `crate::core` 别名以减少变更。按目标隔离 Windows 和 Apple 依赖及平台代码，保证 Windows 的 `--workspace --all-features` 检查不会链接 Apple 框架。Mac CI 显式测试核心和 Mac 包。避免使用脚本复制一份 `src/core`。
+- Windows 通过 `crate::core` 别名引用 `kiki-core`。Windows 和 Apple 的平台依赖按目标隔离。Mac 验证入口显式测试核心和 Mac 包。
 - Rust 采用 [staticlib](https://doc.rust-lang.org/reference/linkage.html#r-link.staticlib) 链接到 App。通过小型 C 头文件和模块映射导入 Swift。候选依赖为 `objc2` 及按需启用的 [ScreenCaptureKit 绑定](https://docs.rs/objc2-screen-capture-kit/latest/objc2_screen_capture_kit/)等框架绑定，用于对象生命周期、协议和回调。先实测 SDK 覆盖、最低 Rust 版本、许可与 Release 增量，再固定版本。优先用系统框架处理颜色、文字和编码。
 - 将来 Mac 版单独维护构建号、营销版本及 `macos-vX.Y.Z` 标签。现有 [Windows 发布工作流](../.github/workflows/release.yml)监听 `vX.Y.Z`，沿用根 `VERSION`。本次不建应用工程、不改工作流、不打标签。
 
@@ -51,10 +51,10 @@ macos/KikiLogicTests/      无应用宿主的 Swift 单测与混合调用测试
 
 | 入口 | 复用方式与需要补的工作 |
 | --- | --- |
-| [geometry](../src/core/geometry.rs)、[selection](../src/core/selection.rs)、[display](../src/core/display.rs) | 复用有符号像素矩形、裁剪、八点和整边调整。在进入这些类型前完成 Mac 逐屏坐标映射 |
-| [annotation](../src/core/annotation.rs)、[session](../src/core/session.rs) | 保留同工具直接编辑、对象层级、历史和会话代次。现有 SessionGate 仅覆盖空闲、捕获、编辑。为 Mac 增加权限、长图、输出及取消的调度状态 |
-| [image](../src/core/image.rs)、[pinned](../src/core/pinned.rs)、[long_image](../src/core/long_image.rs) | 复用原图采样、马赛克、圆角、缩放几何、拼接和长图视口。Mac 提供像素所有权、触控板输入与原生输出 |
-| [config](../src/core/config.rs) | 共享截图参数、范围、默认值与恢复逻辑。已有 Hotkey 只含 Ctrl、Alt、Shift，单独定义 Mac 键码、Command 和显示名称。Mac 配置版本独立，不覆盖 Windows 配置 |
+| [geometry](../crates/kiki-core/src/geometry.rs)、[selection](../crates/kiki-core/src/selection.rs)、[display](../crates/kiki-core/src/display.rs) | 复用有符号像素矩形、裁剪、八点和整边调整。在进入这些类型前完成 Mac 逐屏坐标映射 |
+| [annotation](../crates/kiki-core/src/annotation.rs)、[session](../crates/kiki-core/src/session.rs) | 保留同工具直接编辑、对象层级、历史和会话代次。现有 SessionGate 仅覆盖空闲、捕获、编辑。为 Mac 增加权限、长图、输出及取消的调度状态 |
+| [image](../crates/kiki-core/src/image.rs)、[pinned](../crates/kiki-core/src/pinned.rs)、[long_image](../crates/kiki-core/src/long_image.rs) | 复用原图采样、马赛克、圆角、缩放几何、拼接和长图视口。Mac 提供像素所有权、触控板输入与原生输出 |
+| [config](../crates/kiki-core/src/config.rs) | 共享截图参数、范围、默认值与恢复逻辑。已有 Hotkey 只含 Ctrl、Alt、Shift，单独定义 Mac 键码、Command 和显示名称。Mac 配置版本独立，不覆盖 Windows 配置 |
 | [Windows 编辑器](../src/platform/windows/editor/mod.rs)、[合成](../src/platform/windows/output/composition.rs)、[绘图](../src/platform/windows/graphics/annotation.rs) | 作为行为和测试参考。命中路由、文字草稿、图形绘制与输出编排有相当部分仍在平台目录，需逐项提取纯逻辑或用 Apple API 适配 |
 
 拆分前先建立 Windows 回归基线。特别检查 [rounded_frame](../src/platform/windows/editor/rounded_frame.rs) 对 `pub(crate) arc_pixel_area` 的调用，以及 `can_redo`、`Stitcher::new`、测试夹具的条件编译。把必要的生产接口明确公开，测试支持用开发依赖特性转发。依赖包不会自动继承调用方的 `cfg(test)`。
@@ -116,7 +116,7 @@ Rust 经 Core Graphics、Core Text 为预览和导出共用几何与文字布局
 
 ### 长截图先验证滚动方向
 
-风险在于 [Stitcher::accept](../src/core/long_image.rs) 需要 `down` 参数。当滚轮事件由原应用直接接收时，kiki 未必知道方向，触控板还有惯性和回弹。建议在第一轮技术验证中用带行号的受控页面做回放，先检验能否只根据相邻帧区分新增、已知、回滚和不确定四种状态。方向不确定时只做候选匹配，唯一可信后才修改文档，禁止猜测接缝。若可靠性不足，先提交失败样本评审，不自行增加监听权限。
+风险在于 [Stitcher::accept](../crates/kiki-core/src/long_image.rs) 需要 `down` 参数。当滚轮事件由原应用直接接收时，kiki 未必知道方向，触控板还有惯性和回弹。建议在第一轮技术验证中用带行号的受控页面做回放，先检验能否只根据相邻帧区分新增、已知、回滚和不确定四种状态。方向不确定时只做候选匹配，唯一可信后才修改文档，禁止猜测接缝。若可靠性不足，先提交失败样本评审，不自行增加监听权限。
 
 - 进入即清空对象、草稿和撤销重做，随后校验单屏固定选区。跨屏提示重选，取消或失败不恢复旧内容。保留 Shift 辅助参考框，匹配范围与实际输出范围分开。
 - 只在采集阶段开启 [SCStream](https://developer.apple.com/documentation/screencapturekit/scstream)。正文区域让原应用收到真实滚轮与触控板事件，遮罩与侧边控制窗分离。屏幕过滤器排除自身进程，验证框内外同步滚动以及预览不进入成图。只接受完整帧，限制队列和缓冲，丢帧造成缺口时暂停。
