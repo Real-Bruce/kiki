@@ -6,12 +6,12 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-14
 
-**[M0 原生工程与单屏冻结](MACOS_DEVELOPMENT_PLAN.md#m0)已实现，准备正式记录首个本地试用构建**。真实界面由用户本人按[亲测清单](validation/macos/README.md#u0)验证。
+**[M0 原生工程与单屏冻结](MACOS_DEVELOPMENT_PLAN.md#m0)已交付 `M0-0897241-1` 试用构建，等待 [U0 亲测](validation/macos/README.md#u0)**。下一项为 [M1.1 共享核心拆分](MACOS_DEVELOPMENT_PLAN.md#m1)，可与 U0 独立推进。
 
 | 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
 | --- | --- | --- | --- | --- |
 | M0.1 环境与基线 | 已完成 | 工具链探测通过，完整 Xcode 缺失 | 未交付 | Rust 1.88.0 与 Swift 6.4 可用。[探测记录](validation/macos/m0-1-baseline.md) |
-| M0.2–M0.4 工程、桥接与原生截图 | 已实现 | Command Line Tools 预检通过，待从源码提交复构 | 未交付 | 菜单栏、快捷键、权限及当前屏冻结。提交主题 `feat(macos): build the first native screen capture app` |
+| M0.2–M0.4 工程、桥接与原生截图 | 已实现 | Rust 6 项、Swift 5 项、Release 包检查通过。完整 Xcode 与 Windows 检查待补 | 待用户验证 | `0.1.0 (1)`，源码 `0897241`。[构建与验证](validation/macos/m0-0897241-1.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
