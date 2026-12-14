@@ -4,7 +4,9 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版设计评审 · 2026-12-14
 
-按用户指定的 SwiftUI 界面、Rust 系统交互方向，准备了[界面评审与四项选择](design/macos/README.md)和[开发与验收方案](MACOS_PLAN.md)。本地提交主题为 `docs(macos): propose SwiftUI design and Rust integration plan`。已在 Apple Silicon、macOS 27.0.1、Swift 6.4 下编译运行离线绘图程序并检查两张浅深色评审图。未构建 Mac 应用或验证系统交互。下一步为审核方案，确认后进入 M0 技术验证。Windows 版本、功能和标签不变。
+已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
+
+在初稿 `e6c63ef` 上更新[界面评审](design/macos/README.md)和[开发与验收方案](MACOS_PLAN.md)。本地提交主题为 `docs(macos): confirm arm64 target, Control+1 and DMG distribution`。已在 Apple Silicon、macOS 27.0.1、Swift 6.4 下编译运行离线绘图程序，复核浅深两张图的菜单键位，两次渲染结果一致。尚未构建应用、实测热键或制作 DMG。界面、编辑快捷键与跨屏成图策略待审，确认后进入 M0。Windows 版本、功能和标签不变。
 
 ## Windows 当前状态与下一步
 

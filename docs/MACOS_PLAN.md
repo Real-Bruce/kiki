@@ -1,6 +1,8 @@
 # kiki macOS 开发方案
 
-**待审核 · 2026-12-14**　[界面与四项决策](design/macos/README.md) · [浅色稿](design/macos/light.png) · [深色稿](design/macos/dark.png) · [现有功能基线](FEATURE_PLAN.md)
+**第二稿 · 2026-12-14**　[已确认要求与界面评审](design/macos/README.md) · [浅色稿](design/macos/light.png) · [深色稿](design/macos/dark.png) · [现有功能基线](FEATURE_PLAN.md)
+
+**已确认**　最低 macOS 14.0，仅支持 Apple Silicon。全局截图默认 Control + 1（⌃1）。开发和试用直接交付独立的 `kiki.app`，正式分发使用 `.dmg`。Homebrew Cask 留待后续评估。下文的具体实现与交互仍为评审方案。
 
 目标是用 SwiftUI 做出符合 Mac 操作习惯的 kiki，用 Rust 接入 macOS 系统并复用已有的图像和编辑逻辑。建议采用**一个应用进程、一个 SwiftUI 生命周期、一份 Rust 静态库**。首个可试用版本验证用户能否按热键、框选、画箭头、复制，回到原应用直接粘贴。
 
@@ -39,7 +41,7 @@ macos/Kiki.xcodeproj/      应用目标、签名、资源与部署版本
 macos/Kiki/                SwiftUI 场景、窗口适配、桥接封装及界面测试
 ```
 
-- [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../src/main.rs)直接启动 Windows，[build.rs](../build.rs)已有目标系统判断。Mac 构建使用显式包和目标，例如 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。Xcode 构建阶段按配置和架构选择产物，声明输入输出和系统框架，Rust 与 Xcode 的最低部署版本一致。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
+- [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../src/main.rs)直接启动 Windows，[build.rs](../build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
 - Windows 包继续使用 `crate::core` 别名以减少变更。按目标隔离 Windows 和 Apple 依赖及平台代码，保证 Windows 的 `--workspace --all-features` 检查不会链接 Apple 框架。Mac CI 显式测试核心和 Mac 包。避免使用脚本复制一份 `src/core`。
 - Rust 采用 [staticlib](https://doc.rust-lang.org/reference/linkage.html#r-link.staticlib) 链接到 App。通过小型 C 头文件和模块映射导入 Swift。候选依赖为 `objc2` 及按需启用的 [ScreenCaptureKit 绑定](https://docs.rs/objc2-screen-capture-kit/latest/objc2_screen_capture_kit/)等框架绑定，用于对象生命周期、协议和回调。先实测 SDK 覆盖、最低 Rust 版本、许可与 Release 增量，再固定版本。优先用系统框架处理颜色、文字和编码。
 - 将来 Mac 版单独维护构建号、营销版本及 `macos-vX.Y.Z` 标签。现有 [Windows 发布工作流](../.github/workflows/release.yml)监听 `vX.Y.Z`，沿用根 `VERSION`。本次不建应用工程、不改工作流、不打标签。
@@ -72,7 +74,9 @@ SwiftUI 用 [MenuBarExtra 与 LSUIElement](https://developer.apple.com/documenta
 
 Rust 在用户主动截图时[预检](https://developer.apple.com/documentation/coregraphics/cgpreflightscreencaptureaccess())并按需[请求](https://developer.apple.com/documentation/coregraphics/cgrequestscreencaptureaccess())屏幕录制权限。按 [ScreenCaptureKit 指引](https://developer.apple.com/documentation/screencapturekit)配置用途说明并对目标 SDK 核对 `NSScreenCaptureUsageDescription`。实际捕获结果也要处理拒绝和撤权。使用稳定的 Bundle ID 与签名测试授权、重开、升级和撤权。摄像头、麦克风、输入监控和辅助功能不列为默认权限。应用不主动上传，日志不记录窗口标题、路径、像素、输入文字或剪贴板内容。
 
-全局热键由 Rust 在主线程封装公开的 HIToolbox `RegisterEventHotKey`，验证独占注册、注销与冲突。先试注册新键，成功后释放旧键，失败保留旧设置及菜单入口。过滤系统保留组合和明显冲突，[Apple 工程师说明](https://developer.apple.com/forums/thread/763878)涉及 Sequoia 对仅含 Shift 或 Option 修饰的限制。注册成功也要实测各键盘布局、辅助功能和前台软件。不开全局键盘轮询或监听。
+Mac 全局截图键默认为 **Control + 1（⌃1）**，首次启动、恢复默认、菜单栏和操作帮助共用同一配置源。Rust 在主线程封装 HIToolbox `RegisterEventHotKey`，验证独占注册、注销与冲突。先试注册新键，成功后释放旧键，失败保留旧设置及菜单入口。过滤系统保留组合和明显冲突，[Apple 工程师说明](https://developer.apple.com/forums/thread/763878)涉及 Sequoia 对仅含 Shift 或 Option 修饰的限制。不开全局键盘轮询或监听。
+
+在 M0 分别验证 ⌃1 可用、被其他应用占用、已在[系统键盘快捷键](https://support.apple.com/zh-cn/guide/mac-help/mchlp2262/mac)中分配给调度中心切换桌面的场景。检查实际前台响应，不能仅依据注册返回值判断可用。遇到冲突明确提示并保留「开始截图」，不修改系统设置或自动换键。验证用户改键、重启和恢复默认，Windows 继续使用 Ctrl+Alt+A。
 
 ### 普通截图、窗口与输入焦点
 
@@ -126,20 +130,26 @@ Rust 经 Core Graphics、Core Text 为预览和导出共用几何与文字布局
 
 | 阶段 | 可交付结果 | 放行依据 |
 | --- | --- | --- |
-| M0 原生能力试验 | 最小 SwiftUI 窗口链接 Rust 静态库。Rust 注册热键、取一帧、取消、释放。另做方向判断实验 | 实际签名 App 见到授权、拒绝、重开、冲突和真图尺寸。保存已知像素夹具与长图方向实验结果 |
+| M0 原生能力试验 | 独立的 `kiki.app` 链接 Rust 静态库。Rust 注册 ⌃1、取一帧、取消、释放。另做方向判断实验 | 从访达直接启动，验证授权、拒绝、重开、热键冲突和真图尺寸。保存已知像素夹具与长图方向实验结果 |
 | M1 首个可试用版本 | 抽取最小共享核心，菜单栏 → 热键 → 单屏框选 → 箭头 → 撤销 → 复制或 PNG 保存 | 能粘贴进外部应用。核对真实 PNG 尺寸和像素，无浮层。取消保存、写入失败后可以继续编辑。Windows 对照测试通过 |
 | M2 普通截图与编辑 | 选窗、全屏、跨屏、四个默认工具、中文输入、旋转与重编、参数和六页设置基础 | 1×、2×、混合屏与负坐标边界通过。浅深界面、按键焦点、输入法候选与成图对照留证 |
 | M3 输出与贴图 | JPEG、圆角、批量关闭贴图、显示缩放、配置恢复、登录项 | 多张贴图与桌面切换实测，缩放后复制及保存尺寸不变。PNG 透明、JPEG 白底、取消覆盖、偏好重启验证 |
 | M4 可选标注与取色 | 马赛克、连续编号、HEX/RGB 取色及工具显隐 | 马赛克只处理底图，编号删除后重排。Shift 每按一次切格式，连续取色不结束会话。默认关闭，隐藏无空位 |
 | M5 手动长截图 | 单屏采集、参考框、静态长图标注及完整输出 | 对照原文逐行检查接缝，验证失败保留、尺寸上限、清空语义、取消重开与资源回落 |
-| M6 打包与发布准备 | 签名应用、ZIP、校验值、使用说明、性能报告、已知限制 | 在最低系统和当前系统用独立账户验收安装、升级、授权、唤起、导出和卸载。外部分发前验证签名、公证与 Gatekeeper |
+| M6 打包与发布准备 | 内含 `kiki.app` 的签名 DMG、校验值、使用说明、性能报告、已知限制 | 在 macOS 14 和当前系统的 Apple Silicon 设备上用独立账户验收安装、升级、授权、唤起、导出和卸载。外部分发前验证签名、公证与 Gatekeeper |
 
 ### 贯穿各阶段的验证
 
 - **构建**　核心与平台按目标运行 rustfmt、严格 Clippy、锁定依赖的测试和 Release 构建。用 Xcode 做 Swift 单元、界面与混合调用测试。共享代码改动必须另跑 [Windows 现有基线](ACCEPTANCE_PLAN.md#common)，对照变更前后的用例和成图。分开记录静态检查、模拟数据、真实 UI 和硬件缺项。
 - **界面与输出**　参考 [F01–F12 验收项](ACCEPTANCE_PLAN.md)，把 Ctrl 与 Windows API 对应到本稿按键和 macOS 语义。追加外接屏插拔、切换桌面、全屏应用、权限撤回、不同键盘与输入法、VoiceOver、减少透明度、P3 与 SDR 对照。每项保存可公开的实际运行截图、输出原件及结论。
 - **性能**　先用 Release 建立 Mac 基线。记录芯片、内存、系统、显示器、倍率、色彩与电源状态。冷启动到热键可用、首次及后续触发到可框选各至少 30 个样本，报告 P50、P95、最大值和失败。观察 60 秒空闲 CPU、唤醒、物理内存占用、图形资源以及 100 轮截图和长图退出后的回落。单列长图拼接与编码耗时。Windows 时延目标 500／500／200 ms 供首轮对照，Mac 预算待有实测数据后评审。
-- **交付**　测试包与正式分发分开。对外直发建议采用 Developer ID、Hardened Runtime、时间戳及 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，将票据附到应用后重新压缩核验。外部提交、公证、发布均另行授权。证书、密钥、用户配置和截图缓存不入库。
+
+### 开发与分发
+
+1. **开发和试用**　M0–M5 直接生成独立的 `kiki.app`。从访达启动，验证无需 Xcode、Rust 工具链或项目目录即可运行。检查可执行文件仅含 arm64、最低部署版本为 14.0，并在 macOS 14 上验证所有较新 API 的降级路径。
+2. **正式分发**　按 [Apple 磁盘映像打包指南](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)使用 Developer ID Application、Hardened Runtime 与安全时间戳签署应用。创建只读 `kiki-vX.Y.Z-macos-arm64.dmg`，内含 `kiki.app` 与指向 `/Applications` 的快捷方式，再签署 DMG。按 [Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)仅提交最外层 DMG，成功后将票据附到 DMG，验证后计算最终 SHA-256。
+3. **安装验收**　挂载正式映像，将应用拖到「应用程序」，推出映像后首次启动。验证 Gatekeeper、权限申请、⌃1 截图及覆盖升级时保留配置。外部提交、公证、发布均另行授权。证书、密钥、用户配置和截图缓存不入库。
+4. **后续可选渠道**　评估 [Homebrew Cask](https://docs.brew.sh/Cask-Cookbook) 复用同一版本的 DMG 与校验值，限定 macOS 14 及以上、Apple Silicon。首版不创建或发布 Cask。
 
 ## 5. 本次检查范围
 

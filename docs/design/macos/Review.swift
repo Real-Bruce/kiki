@@ -364,7 +364,7 @@ private struct Sheet: View {
 
     var menu: some View {
         let rows = ["开始截图", "关闭全部贴图", "设置…", "退出 kiki"]
-        let shortcuts = ["⌃⌘A", "", "⌘,", "⌘Q"]
+        let shortcuts = ["⌃1", "", "⌘,", "⌘Q"]
         return VStack(alignment: .leading, spacing: 2) {
             Image(systemName: "pawprint.fill").font(.system(size: 15))
                 .frame(width: 34, height: 25).background(ink.opacity(0.12), in: .rect(cornerRadius: 6))
