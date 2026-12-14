@@ -1,8 +1,12 @@
 # 当前进度
 
-更新时间：2026-12-02。当前源码和最近本地标记版本均为 **v2.0.10**，已合入本地 main，自动检查、便携包核对和用户真机验收通过（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 **v2.0.10**，已合入本地 main，自动检查、便携包核对和用户真机验收通过（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
-## 当前状态与下一步
+## macOS 版设计评审 · 2026-12-14
+
+按用户指定的 SwiftUI 界面、Rust 系统交互方向，准备了[界面评审与四项选择](design/macos/README.md)和[开发与验收方案](MACOS_PLAN.md)。本地提交主题为 `docs(macos): propose SwiftUI design and Rust integration plan`。已在 Apple Silicon、macOS 27.0.1、Swift 6.4 下编译运行离线绘图程序并检查两张浅深色评审图。未构建 Mac 应用或验证系统交互。下一步为审核方案，确认后进入 M0 技术验证。Windows 版本、功能和标签不变。
+
+## Windows 当前状态与下一步
 
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 

@@ -6,6 +6,8 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 
 ## 设计与行为
 
+macOS 版另见[技术评审稿](../MACOS_PLAN.md)。共享核心拆分、跨语言接口及双平台回归均为待审方案。
+
 实施计划 B 节定义模块、资源与线程边界；产品规格第 10 节定义性能目标；验收计划 common 组定义测量与放行口径。
 
 [产品规格](../PRODUCT_SPEC.md) · [视觉规范](../DESIGN_SPEC.md) · [功能方案](../FEATURE_PLAN.md)

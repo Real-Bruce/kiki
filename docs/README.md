@@ -20,6 +20,8 @@
 
 ## 规格与计划
 
+**macOS 版待审**　[SwiftUI 界面与四项决策](design/macos/README.md) · [Rust 系统交互与分阶段验收](MACOS_PLAN.md)。下表为现有 Windows 基线。
+
 | 文档 | 用途 |
 | --- | --- |
 | [产品规格](PRODUCT_SPEC.md) | 产品边界、输出语义与性能目标 |
