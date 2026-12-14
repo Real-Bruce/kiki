@@ -35,3 +35,7 @@ macOS 通过代码签名中的指定要求（DR）判断新版能否沿用授权
 ## 固定签名构建检查
 
 在隔离目录检查缺失、空值、`-`、多行及非十六进制指纹，均在生成交付目录前停止。模拟 Xcode 选择临时签名或其他证书时，应用目标的构建脚本均拒绝继续。直接使用通用 Apple Development 名称曾导致 Xcode 要求选择团队。改为从本地指纹生成构建设置后，Xcode 27.2 直接构建 Debug 和 Command Line Tools 构建 Release 均通过指定证书校验。
+
+2026-12-14，从干净的源码提交 `2c5d384` 运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/macos/verify.sh M2.3-2c5d384-5-dev`。Rust 格式、默认和全特性严格 Clippy 通过，两组 Rust 测试各 62 项通过。Swift 无宿主测试 13 项、Release 包检查和 Mac 包的 Windows 依赖隔离检查通过。日志位于 `artifacts/macos/M2.3-2c5d384-5-dev.log`。
+
+交付包为 `dist/macos/M2.3-2c5d384-5-dev/kiki.app`，主程序 1,161,472 字节，SHA-256 为 `edf3872879864d01014cab1e0d9e7b298a03f036861a0689878dac31005fb7b4`。这份 Xcode Release 包、Xcode Debug 包和 Command Line Tools Release 包的指定要求均与用户通过 U0-5 的 `M2.3-8542541-5-dev` 相同，分别与该版执行 `codesign --verify --deep --strict -R` 双向校验，全部通过。本次仅调整构建流程，矩形与画笔仍待 [U2-3](README.md#u2) 亲测。
