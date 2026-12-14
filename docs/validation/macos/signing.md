@@ -15,3 +15,18 @@ macOS 通过代码签名中的指定要求（DR）判断新版能否沿用授权
 - 在隔离目录测试空值、`-`、多行及不存在的证书指纹，脚本均以非零状态退出，未交付应用。用系统自带应用的公开叶证书核对签名要求表达式，验证通过。对临时签名包附加证书要求时验证失败。
 - 未配置证书时使用 Command Line Tools 运行 `scripts/macos/verify.sh signing-final-5`，默认与全特性 Rust 测试各 62 项、Swift 13 项、严格 Clippy 和 Release 包检查通过。主程序 SHA-256 与 [M2.3](m2-3-1482f39-5.md) 相同。日志在 `artifacts/macos/signing-final-5.log`。
 - 首次检查时，本机可用代码签名身份为 0。用户创建 Apple Development 证书后，已补齐 Xcode 自带的 Apple WWDR G3 中间证书并固定本机指纹。首次 Xcode 构建在签名时报 `errSecInternalComponent`。用户确认密钥已存入钥匙串后，重试签署 M2.2 副本通过，签名与指定证书匹配。
+
+## 2026-12-14 固定开发签名复测
+
+两份试用包均位于 `dist/macos/<构建号>/kiki.app`，使用同一张 Apple Development 证书，应用标识为 `com.realbruce.kiki`，均为 arm64、最低 macOS 14.0。
+
+| 构建号 | 来源 | 主程序 SHA-256 |
+| --- | --- | --- |
+| `M2.2-57b6414-4-dev` | `0.4.0 (4)`，核对[原包](m2-2-57b6414-4.md)哈希后用 `ditto` 复制并按固定指纹重签，927,856 字节 | `b9e7589f9057e04b57b6b971329485537f637417510edf1ab2a02fc04916e7d0` |
+| `M2.3-8542541-5-dev` | `0.5.0 (5)`，从干净的源码提交 `8542541` 用 Xcode 27.2 构建 Release，1,161,024 字节 | `60d02672f257022422a33afdab0c2e1f162b8594fefebc2f7754857e3d10457f` |
+
+运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/macos/verify.sh M2.3-8542541-5-dev`。Rust 格式、默认及全特性严格 Clippy 通过，两组测试各 62 项通过。Xcode 无宿主测试 13 项通过，Release 构建和包检查通过。日志位于 `artifacts/macos/M2.3-8542541-5-dev.log`。
+
+两版均通过严格签名、应用标识、Apple 签发链及叶证书指纹校验。两者代码哈希不同，`codesign -d -r-` 提取的指定要求完全相同。将各自的要求通过 `codesign --verify --strict -R` 应用于另一版，双向验证均通过。用相同要求验证原临时签名版 M2.3 返回 3。指定错误证书指纹验证固定签名版 M2.2 也返回 3。
+
+实际屏幕录制授权复用待用户按 [U0-5](README.md#u0) 验证。首次从临时签名切换至固定签名时，系统可能需要重新授权一次。
