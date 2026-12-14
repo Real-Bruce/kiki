@@ -13,25 +13,16 @@ if [[ -e "$destination" ]]; then
     exit 2
 fi
 
-# Pin the local certificate by fingerprint so similarly named identities cannot be interchanged.
-identity_file="$root/.local/macos-signing-identity"
-identity=-
-if [[ -e "$identity_file" || -L "$identity_file" ]]; then
-    if [[ ! -f "$identity_file" || ! -r "$identity_file" ]]; then
-        printf '无法读取本机签名配置 %s\n' "$identity_file" >&2
-        exit 2
-    fi
-    identity="$(<"$identity_file")"
-    if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
-        printf '本机签名配置应只含一行 40 位证书 SHA-1 指纹。\n' >&2
-        exit 2
-    fi
-fi
+identity="$(macos_signing_identity)"
 
 mkdir -p "$artifacts" "$root/dist/macos"
 staging="$(mktemp -d "$root/dist/macos/.build.XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 app="$staging/kiki.app"
+
+# Xcode build settings cannot read the plain fingerprint file directly.
+printf 'KIKI_SIGNING_IDENTITY = %s\n' "$identity" > "$staging/Signing.xcconfig"
+mv -f "$staging/Signing.xcconfig" "$artifacts/Signing.xcconfig"
 
 if has_xcode; then
     build_rust --release
@@ -39,10 +30,6 @@ if has_xcode; then
     xcodebuild "${xcode_options[@]}" -scheme Kiki -configuration Release \
         "CONFIGURATION_BUILD_DIR=$products" build >&2
     ditto "$products/kiki.app" "$app"
-    # Keep Xcode's own signature unless a local override was explicitly configured.
-    if [[ "$identity" != - ]]; then
-        codesign --force --sign "$identity" "$app"
-    fi
 else
     printf '使用 Command Line Tools 构建 SwiftUI 应用。\n' >&2
     build_rust --release
@@ -65,16 +52,10 @@ binary="$app/Contents/MacOS/$executable"
 build_version="$(xcrun vtool -show-build "$binary")"
 printf '%s\n' "$build_version"
 printf '%s\n' "$build_version" | awk '$1 == "minos" && $2 == "14.0" { valid=1 } END { exit !valid }'
-requirement='identifier "com.realbruce.kiki"'
-if [[ "$identity" != - ]]; then
-    requirement+=" and certificate leaf = H\"$identity\""
-fi
+requirement='identifier "com.realbruce.kiki" and anchor apple generic'
+requirement+=" and certificate leaf = H\"$identity\""
 codesign --verify --deep --strict -R "=$requirement" "$app"
-signature="$(codesign -dv "$app" 2>&1)"
-printf '%s\n' "$signature"
-if [[ "$signature" == *"Signature=adhoc"* ]]; then
-    printf '当前使用临时签名，更新后 macOS 可能再次请求屏幕录制权限。\n' >&2
-fi
+printf '已验证固定开发签名和应用标识。\n'
 dependencies="$(xcrun otool -L "$binary")"
 printf '%s\n' "$dependencies"
 printf '%s\n' "$dependencies" | awk 'NR > 1 && $1 !~ /^\/(System\/Library\/|usr\/lib\/)/ { invalid=1 } END { exit invalid }'

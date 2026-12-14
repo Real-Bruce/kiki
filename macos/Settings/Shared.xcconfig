@@ -14,3 +14,5 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug] = $(inherited) DEBUG
 OTHER_SWIFT_FLAGS[config=Debug] = $(inherited) -Xcc -DKIKI_DEBUG
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
+// The app target uses the pin exported by build-app.sh. Logic tests run independently.
+#include? "../../artifacts/macos/Signing.xcconfig"

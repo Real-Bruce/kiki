@@ -8,7 +8,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 **M2.3 矩形与画笔已交付固定签名版 `M2.3-8542541-5-dev`，等待 [U2-3 亲测](validation/macos/README.md#u2)**。M2.2 已通过用户 U2-2 验收。下一项为 [M2.4 中文文字](MACOS_DEVELOPMENT_PLAN.md#m2)。
 
-**试用包录屏授权**　已固定本机 Apple Development 证书，脚本直接按指纹调用系统签名。`M2.2-57b6414-4-dev` 与 `M2.3-8542541-5-dev` 的签名要求一致，双向校验通过。实际换版能否沿用录屏授权待 [U0-5 亲测](validation/macos/README.md#u0)。[配置与检查](validation/macos/signing.md)
+**试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
 | 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
 | --- | --- | --- | --- | --- |

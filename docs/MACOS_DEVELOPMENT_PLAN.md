@@ -152,7 +152,7 @@
 
 统一入口为 `scripts/macos/verify.sh <阶段-提交短哈希-构建号>`，只构建应用时使用 `scripts/macos/build-app.sh <阶段-提交短哈希-构建号>`。装有完整 Xcode 时走共享方案，仅有 Command Line Tools 时走 SwiftPM 无宿主测试及 `swiftc` 应用构建。以下示例可用于单项排查。若环境缺项，逐项报告并继续其他独立检查。禁止把缺少目标、零项测试、被过滤的测试或失败的管道误记为通过。
 
-连续试用请按[开发签名配置](validation/macos/signing.md)固定本机开发证书，使用脚本生成的应用核对跨版本录屏授权。
+用户已通过 U0-5。后续 macOS 开发和试用版本必须沿用[固定的开发签名](validation/macos/signing.md)与应用标识 `com.realbruce.kiki`。构建脚本和 Xcode 工程均须核对本机配置的证书指纹。配置缺失、签名失败或身份不符时停止交付，保留上一次通过验证的构建。
 
 ### 默认自动检查
 

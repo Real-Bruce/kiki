@@ -1,12 +1,13 @@
 # macOS 试用包的屏幕录制授权
 
-macOS 通过代码签名中的指定要求（DR）判断新版能否沿用授权。临时签名把要求绑定到当前代码的哈希，即使应用标识相同，更新后仍可能要求授权。连续试用推荐使用同一 Apple Development 身份和 `com.realbruce.kiki`。[Apple 代码签名要求](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) · [Apple 开发签名建议](https://developer.apple.com/forums/thread/751658)
+macOS 通过代码签名中的指定要求（DR）判断新版能否沿用授权。临时签名把要求绑定到当前代码的哈希，即使应用标识相同，更新后仍可能要求授权。按用户要求，后续开发和试用版本统一使用同一 Apple Development 身份和 `com.realbruce.kiki`。[Apple 代码签名要求](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) · [Apple 开发签名建议](https://developer.apple.com/forums/thread/751658)
 
 ## 一次性配置
 
 1. 用户在 Xcode 的设置中登录 Apple 账户，选中团队，打开「管理证书」，点加号创建 Apple Development 证书。已有可用身份时可以直接复用。[Apple 证书管理指南](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates)
 2. 将用户选定的开发证书的 40 位 SHA-1 指纹单独写入仓库根目录下的 `.local/macos-signing-identity`。该文件已由 Git 忽略。构建脚本直接将指纹交给系统 `codesign`，私钥由钥匙串管理。
-3. 用 `scripts/macos/verify.sh` 或 `scripts/macos/build-app.sh` 构建。配置后，Xcode 和 Command Line Tools 两条路径都在交付前按指纹签名，并校验签名、应用标识和签名证书。配置错误或证书不可用时会停止交付。未配置时沿用原有签名方式，检测到临时签名时会提示。直接从 Xcode 运行使用工程自身的签名设置。
+3. 首次构建或清理构建缓存后，用 `scripts/macos/verify.sh` 或 `scripts/macos/build-app.sh` 生成本机的 `artifacts/macos/Signing.xcconfig`。Xcode 的 Debug 和 Release 应用目标使用这份配置，并在构建时比对实际签名身份与原始指纹。无宿主测试可独立运行。
+4. 交付脚本对 Xcode 和 Command Line Tools 两条构建路径的应用都执行严格签名、应用标识、Apple 签发链和叶证书指纹检查。配置缺失、指纹无效或签名校验失败时停止出包。
 
 ## 检查与复测
 
@@ -29,4 +30,8 @@ macOS 通过代码签名中的指定要求（DR）判断新版能否沿用授权
 
 两版均通过严格签名、应用标识、Apple 签发链及叶证书指纹校验。两者代码哈希不同，`codesign -d -r-` 提取的指定要求完全相同。将各自的要求通过 `codesign --verify --strict -R` 应用于另一版，双向验证均通过。用相同要求验证原临时签名版 M2.3 返回 3。指定错误证书指纹验证固定签名版 M2.2 也返回 3。
 
-实际屏幕录制授权复用待用户按 [U0-5](README.md#u0) 验证。首次从临时签名切换至固定签名时，系统可能需要重新授权一次。
+2026-12-14，用户反馈「测试通过，以后的版本构建都采用固定签名」，记录为 [U0-5](README.md#u0) 通过。上述 M2.2 与 M2.3 固定签名包之间的屏幕录制授权复用已获用户确认。
+
+## 固定签名构建检查
+
+在隔离目录检查缺失、空值、`-`、多行及非十六进制指纹，均在生成交付目录前停止。模拟 Xcode 选择临时签名或其他证书时，应用目标的构建脚本均拒绝继续。直接使用通用 Apple Development 名称曾导致 Xcode 要求选择团队。改为从本地指纹生成构建设置后，Xcode 27.2 直接构建 Debug 和 Command Line Tools 构建 Release 均通过指定证书校验。
