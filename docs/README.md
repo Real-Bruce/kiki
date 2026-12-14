@@ -20,7 +20,7 @@
 
 ## 规格与计划
 
-**macOS 版**　[已确认要求与 SwiftUI 界面评审](design/macos/README.md) · [Rust 系统交互与分阶段验收](MACOS_PLAN.md)。下表为现有 Windows 基线。
+**macOS 版**　[详细开发计划与模型交接](MACOS_DEVELOPMENT_PLAN.md) · [用户亲测清单](validation/macos/README.md) · [SwiftUI 界面评审](design/macos/README.md) · [架构和系统交互](MACOS_PLAN.md)。下表为现有 Windows 基线。
 
 | 文档 | 用途 |
 | --- | --- |

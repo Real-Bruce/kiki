@@ -2,11 +2,21 @@
 
 Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 **v2.0.10**，已合入本地 main，自动检查、便携包核对和用户真机验收通过（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
-## macOS 版设计评审 · 2026-12-14
+<a id="mac-status"></a>
+
+## macOS 版开发交接 · 2026-12-14
+
+**下一项为 [M0.1 环境与基线](MACOS_DEVELOPMENT_PLAN.md#m0)**。接手模型按[详细开发计划](MACOS_DEVELOPMENT_PLAN.md)逐项实施，自动完成单测、代码验证、构建和修复。真实界面由用户本人按[亲测清单](validation/macos/README.md)验证。未收到反馈时保留待验状态，可继续独立工作。
+
+| 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
+| --- | --- | --- | --- | --- |
+| M0 工程与原生截图 | 未开始 | 未执行 | 未交付 | 先探测工具链，再建立工程。首个交付为独立的 kiki.app 与 U0 |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
-在初稿 `e6c63ef` 上更新[界面评审](design/macos/README.md)和[开发与验收方案](MACOS_PLAN.md)。本地提交主题为 `docs(macos): confirm arm64 target, Control+1 and DMG distribution`。已在 Apple Silicon、macOS 27.0.1、Swift 6.4 下编译运行离线绘图程序，复核浅深两张图的菜单键位，两次渲染结果一致。尚未构建应用、实测热键或制作 DMG。界面、编辑快捷键与跨屏成图策略待审，确认后进入 M0。Windows 版本、功能和标签不变。
+本轮计划提交主题为 `docs(macos): detail implementation and separate user interface checks`。本机为 arm64、macOS 27.0.1、Swift 6.4、SDK 27.0。规划时 `xcodebuild -version` 返回 1，当前开发目录为 Command Line Tools，PATH 未找到 cargo、rustc、rustup。仅核查环境和文档，未安装依赖、构建应用或执行产品测试。
+
+初稿 `e6c63ef` 与修订 `e2891ef` 记录了[界面评审](design/macos/README.md)和[技术方案](MACOS_PLAN.md)。离线浅深色稿已核对，真实界面、编辑快捷键与跨屏成图策略待用户验证。Windows 版本、功能和标签不变。
 
 ## Windows 当前状态与下一步
 

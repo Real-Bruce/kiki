@@ -2,6 +2,12 @@
 
 本文件约束在此仓库中工作的编码代理。按 docs/FEATURE_PLAN.md 逐项开发，按 docs/ACCEPTANCE_PLAN.md 验收，Windows 11 x64 当前版本与进度统一记录在 docs/PROGRESS.md。
 
+## macOS 版工作范围
+
+- macOS 任务按 [详细开发计划](docs/MACOS_DEVELOPMENT_PLAN.md) 与 [当前进度](docs/PROGRESS.md#mac-status) 接手，参考 [技术方案](docs/MACOS_PLAN.md) 和 [SwiftUI 设计稿](docs/design/macos/README.md)。下文的 Windows 技术栈、热键、界面和 ZIP 交付要求适用于 Windows 版。共享代码继续遵循 Rust、Git 和兼容性要求。
+- macOS 14.0 起仅支持 Apple Silicon。界面用 SwiftUI，按需使用 AppKit 视图适配，Rust 负责系统交互与核心逻辑。默认截图键 Control + 1。开发交付独立 kiki.app，正式分发使用 DMG。
+- 用户指定由开发模型自动完成单元测试、代码检查、非界面集成验证与构建，由用户本人按[亲测清单](docs/validation/macos/README.md)验证界面。模型不代操作或判定真实 GUI。每轮交付构建路径和对应编号，代码结果与用户反馈分别记录。界面待验时可继续独立工作。
+
 ## 开始工作前
 
 1. 阅读 README.md、docs/PRODUCT_SPEC.md、docs/DESIGN_SPEC.md、docs/IMPLEMENTATION_PLAN.md、docs/FEATURE_PLAN.md、docs/ACCEPTANCE_PLAN.md 和 docs/PROGRESS.md。

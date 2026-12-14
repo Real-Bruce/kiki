@@ -1,12 +1,12 @@
 # kiki macOS 开发方案
 
-**第二稿 · 2026-12-14**　[已确认要求与界面评审](design/macos/README.md) · [浅色稿](design/macos/light.png) · [深色稿](design/macos/dark.png) · [现有功能基线](FEATURE_PLAN.md)
+**技术方案 · 2026-12-14**　[详细开发计划与模型交接](MACOS_DEVELOPMENT_PLAN.md) · [界面亲测清单](validation/macos/README.md) · [已确认要求与界面评审](design/macos/README.md) · [浅色稿](design/macos/light.png) · [深色稿](design/macos/dark.png)
 
 **已确认**　最低 macOS 14.0，仅支持 Apple Silicon。全局截图默认 Control + 1（⌃1）。开发和试用直接交付独立的 `kiki.app`，正式分发使用 `.dmg`。Homebrew Cask 留待后续评估。下文的具体实现与交互仍为评审方案。
 
 目标是用 SwiftUI 做出符合 Mac 操作习惯的 kiki，用 Rust 接入 macOS 系统并复用已有的图像和编辑逻辑。建议采用**一个应用进程、一个 SwiftUI 生命周期、一份 Rust 静态库**。首个可试用版本验证用户能否按热键、框选、画箭头、复制，回到原应用直接粘贴。
 
-本稿只规划 Mac 版。现有 [Windows 首版规格](PRODUCT_SPEC.md)与 [v2.0.10 进度](PROGRESS.md)继续生效。Mac 版通过评审后，先把双平台的范围、版本和验证要求补入仓库约定，再启动实施。Windows 的通过记录不计入 Mac 验收。
+本稿只规划 Mac 版。现有 [Windows 首版规格](PRODUCT_SPEC.md)与 [v2.0.10 进度](PROGRESS.md)继续生效。Mac 开发从[当前任务](PROGRESS.md#mac-status)接手。开发模型自动完成代码与单元测试验证，用户本人负责真实界面验证。Windows 的通过记录不计入 Mac 验收。
 
 ## 1. 平台职责
 
@@ -38,7 +38,8 @@ src/platform/windows/      现有 Windows 实现
 crates/kiki-core/          从 src/core 迁出并保留原测试，rlib
 crates/kiki-macos/         macOS 系统适配和 C 接口，staticlib
 macos/Kiki.xcodeproj/      应用目标、签名、资源与部署版本
-macos/Kiki/                SwiftUI 场景、窗口适配、桥接封装及界面测试
+macos/Kiki/                SwiftUI 场景、窗口适配、桥接封装
+macos/KikiLogicTests/      无应用宿主的 Swift 单测与混合调用测试
 ```
 
 - [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../src/main.rs)直接启动 Windows，[build.rs](../build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
@@ -140,9 +141,11 @@ Rust 经 Core Graphics、Core Text 为预览和导出共用几何与文字布局
 
 ### 贯穿各阶段的验证
 
-- **构建**　核心与平台按目标运行 rustfmt、严格 Clippy、锁定依赖的测试和 Release 构建。用 Xcode 做 Swift 单元、界面与混合调用测试。共享代码改动必须另跑 [Windows 现有基线](ACCEPTANCE_PLAN.md#common)，对照变更前后的用例和成图。分开记录静态检查、模拟数据、真实 UI 和硬件缺项。
-- **界面与输出**　参考 [F01–F12 验收项](ACCEPTANCE_PLAN.md)，把 Ctrl 与 Windows API 对应到本稿按键和 macOS 语义。追加外接屏插拔、切换桌面、全屏应用、权限撤回、不同键盘与输入法、VoiceOver、减少透明度、P3 与 SDR 对照。每项保存可公开的实际运行截图、输出原件及结论。
+- **构建**　模型按目标自动运行 rustfmt、严格 Clippy、锁定依赖的 Rust 测试、无宿主 Swift 单测、非界面混合调用测试和 Release 构建。共享代码改动按[自动验证 A5](MACOS_DEVELOPMENT_PLAN.md#checks)核对 Windows 基线，缺环境时标记待补。
+- **界面与输出**　模型自动验证合成夹具、像素与编码。用户按[亲测清单](validation/macos/README.md)操作和判定实际界面与成图，覆盖可用的外接屏、切换桌面、全屏、权限、输入法、VoiceOver、减少透明度及色彩环境。按用户反馈记录明确范围，可接受文字反馈，截图与原件由用户自愿提供。
 - **性能**　先用 Release 建立 Mac 基线。记录芯片、内存、系统、显示器、倍率、色彩与电源状态。冷启动到热键可用、首次及后续触发到可框选各至少 30 个样本，报告 P50、P95、最大值和失败。观察 60 秒空闲 CPU、唤醒、物理内存占用、图形资源以及 100 轮截图和长图退出后的回落。单列长图拼接与编码耗时。Windows 时延目标 500／500／200 ms 供首轮对照，Mac 预算待有实测数据后评审。
+
+<a id="distribution"></a>
 
 ### 开发与分发
 
