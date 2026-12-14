@@ -15,6 +15,7 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
 };
 
+use super::windows;
 use crate::engine::{Frame, Job, Status};
 
 pub(crate) fn can_capture() -> bool {
@@ -62,17 +63,17 @@ fn take_screenshot(
 ) -> Result<(), Status> {
     // SAFETY: These objects and their arrays remain retained for filter creation. The system
     // supplies Quartz display IDs, and both the pointer and display bounds use Quartz coordinates.
-    let (filter, display_id) = unsafe {
+    let (filter, display_id, display_bounds) = unsafe {
         let displays = content.displays();
-        let display = displays
+        let (display, id, bounds) = displays
             .to_vec()
             .into_iter()
-            .find(|display| {
-                let bounds = CGDisplayBounds(display.displayID());
-                pointer.x >= bounds.origin.x
-                    && pointer.y >= bounds.origin.y
-                    && pointer.x < bounds.origin.x + bounds.size.width
-                    && pointer.y < bounds.origin.y + bounds.size.height
+            .find_map(|display| {
+                let id = display.displayID();
+                let bounds = windows::point_rect(CGDisplayBounds(id))?;
+                bounds
+                    .contains(pointer.x, pointer.y)
+                    .then_some((display, id, bounds))
             })
             .ok_or(Status::Failed)?;
         let pid = std::process::id();
@@ -88,7 +89,7 @@ fn take_screenshot(
             &NSArray::from_retained_slice(&own_apps),
             &NSArray::new(),
         );
-        (filter, display.displayID())
+        (filter, id, bounds)
     };
     // SAFETY: The filter is fresh and confined to this callback. All accessors are available on 14+.
     let (rect, scale) = unsafe { (filter.contentRect(), f64::from(filter.pointPixelScale())) };
@@ -104,7 +105,13 @@ fn take_screenshot(
             }
             // SAFETY: The callback receives a borrowed image valid until it returns.
             let image = unsafe { image.as_ref() }.ok_or(Status::Failed)?;
-            copy_bgra(image, display_id)
+            if windows::point_rect(CGDisplayBounds(display_id)) != Some(display_bounds) {
+                return Err(Status::Stale);
+            }
+            let targets = windows::snapshot(display_bounds);
+            let mut frame = copy_bgra(image, display_id)?;
+            frame.windows = Some(targets);
+            Ok(frame)
         }))
         .unwrap_or(Err(Status::Failed));
         job.complete(result);

@@ -141,6 +141,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         overlay.isReleasedWhenClosed = false
         overlay.isOpaque = true
+        overlay.acceptsMouseMovedEvents = true
         overlay.backgroundColor = .black
         overlay.onAction = model.perform
         overlay.onSpace = { [weak model] active in model?.moveSelection = active }
@@ -167,6 +168,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         captureWindow = overlay
         NSApp.activate()
         overlay.makeKeyAndOrderFront(nil)
+        let pointer = NSEvent.mouseLocation
+        model.hover(at: CGPoint(x: pointer.x - screen.frame.minX, y: screen.frame.maxY - pointer.y))
     }
 
     @objc nonisolated private func invalidateCapture() {

@@ -41,7 +41,7 @@ typedef struct KikiSelection {
 } KikiSelection;
 
 enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
-enum { KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4 };
+enum { KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5 };
 enum { KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4 };
 
 typedef struct KikiVertex { double x, y; } KikiVertex;
@@ -76,6 +76,8 @@ KikiStatus kiki_engine_attach_display(KikiEngine *engine, uint64_t session, uint
 KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y,
     uint8_t move_selection);
 KikiStatus kiki_engine_selection(KikiEngine *engine, uint64_t session, KikiSelection *selection);
+KikiStatus kiki_engine_hover(KikiEngine *engine, uint64_t session, double x, double y,
+    KikiSelection *target);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
 KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action);
 // Query count with arrows == NULL and capacity == 0. Non-null output must have capacity arrows.

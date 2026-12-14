@@ -5,6 +5,7 @@ use crate::platform::{
     hotkey::{Callback, Registration, Shortcut},
     output::{self, Export, Png},
 };
+use kiki_core::geometry::PixelRect;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::Arc;
@@ -26,6 +27,17 @@ struct SelectionView {
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+impl From<PixelRect> for SelectionView {
+    fn from(rect: PixelRect) -> Self {
+        Self {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        }
+    }
 }
 
 fn ffi_status(call: impl FnOnce() -> Result<(), Status>) -> Status {
@@ -130,7 +142,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    2
+    3
 }
 
 #[unsafe(no_mangle)]
@@ -373,18 +385,38 @@ unsafe extern "C" fn kiki_engine_selection(
         }
         // SAFETY: The caller serializes access and keeps the engine alive.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
-        let view =
-            engine
-                .document(session)?
-                .selection()
-                .map_or_else(SelectionView::default, |rect| SelectionView {
-                    left: rect.left,
-                    top: rect.top,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                });
+        let view = engine
+            .document(session)?
+            .selection()
+            .map(SelectionView::from)
+            .unwrap_or_default();
         // SAFETY: The caller provided writable storage for one descriptor.
         unsafe { selection.write(view) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_hover(
+    engine: *mut Engine,
+    session: u64,
+    x: f64,
+    y: f64,
+    target: *mut SelectionView,
+) -> Status {
+    ffi_status(|| {
+        if target.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller serializes access to a live main-thread engine.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let view = engine
+            .document(session)?
+            .hover(x, y)
+            .map(SelectionView::from)
+            .unwrap_or_default();
+        // SAFETY: The caller provided writable storage for one descriptor.
+        unsafe { target.write(view) };
         Ok(())
     })
 }
@@ -442,6 +474,8 @@ unsafe extern "C" fn kiki_engine_begin_editor_fixture(
     session: *mut u64,
 ) -> Status {
     ffi_status(|| {
+        use crate::window_targets::{PointRect, WindowCandidate, WindowTargets};
+
         if session.is_null() {
             return Err(Status::Invalid);
         }
@@ -452,7 +486,28 @@ unsafe extern "C" fn kiki_engine_begin_editor_fixture(
                 pixel.copy_from_slice(&[x as u8, y as u8, 100, 255]);
             }
         }
-        let frame = Frame::new(bytes, width, height, stride, 42)?;
+        let mut frame = Frame::new(bytes, width, height, stride, 42)?;
+        let bounds =
+            |x, y, width, height| PointRect::from_size(x, y, width, height).ok_or(Status::Invalid);
+        frame.windows = Some(WindowTargets::new(
+            bounds(-64.0, -48.0, 64.0, 48.0)?,
+            [
+                WindowCandidate {
+                    bounds: bounds(-60.0, -44.0, 20.0, 16.0)?,
+                    owner: 1,
+                    level: 0,
+                    alpha: 1.0,
+                },
+                WindowCandidate {
+                    bounds: bounds(-46.0, -36.0, 24.0, 24.0)?,
+                    owner: 2,
+                    level: 0,
+                    alpha: 1.0,
+                },
+            ],
+            0,
+            0,
+        ));
         // SAFETY: The caller grants exclusive access to the engine for the test action.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
         let (id, job) = engine.begin()?;

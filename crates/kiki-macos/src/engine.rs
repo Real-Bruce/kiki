@@ -1,4 +1,5 @@
 use crate::document::Document;
+use crate::window_targets::WindowTargets;
 use kiki_core::session::{SessionGate, SessionId};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -21,6 +22,7 @@ pub(crate) struct Frame {
     pub(crate) height: u32,
     pub(crate) row_bytes: u32,
     pub(crate) display_id: u32,
+    pub(crate) windows: Option<WindowTargets>,
 }
 
 impl Frame {
@@ -44,6 +46,7 @@ impl Frame {
             height,
             row_bytes,
             display_id,
+            windows: None,
         })
     }
 }

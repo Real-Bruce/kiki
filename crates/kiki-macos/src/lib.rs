@@ -4,3 +4,4 @@ mod document;
 mod engine;
 mod ffi;
 mod platform;
+mod window_targets;

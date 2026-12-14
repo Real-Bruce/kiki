@@ -57,6 +57,7 @@ pub(crate) struct Document {
     map: Option<DisplayMap>,
     selection: Selection,
     editor: Editor,
+    click_target: Option<(PixelPoint, PixelRect)>,
 }
 
 #[repr(C)]
@@ -101,6 +102,7 @@ impl Document {
             map: None,
             selection: Selection::new(bounds),
             editor: Editor::default(),
+            click_target: None,
         })
     }
 
@@ -112,6 +114,14 @@ impl Document {
     ) -> Result<(), Status> {
         if self.frame.display_id != display_id {
             return Err(Status::Invalid);
+        }
+        if let Some(windows) = &self.frame.windows {
+            let frozen = windows.display;
+            if (frozen.right - frozen.left - width).abs() > 0.5
+                || (frozen.bottom - frozen.top - height).abs() > 0.5
+            {
+                return Err(Status::Stale);
+            }
         }
         let bounds = PixelRect {
             left: 0,
@@ -134,6 +144,7 @@ impl Document {
         let point = map.point(x, y)?;
         match phase {
             1 => {
+                self.click_target = None;
                 let radius = map.hit_radius();
                 if !move_selection
                     && self.editor.tool == Tool::Arrow
@@ -149,16 +160,29 @@ impl Document {
                         .map_err(|_| Status::Failed)?;
                 } else {
                     self.editor.selected = None;
+                    if !move_selection {
+                        self.click_target = self.target_at(map, x, y).map(|target| (point, target));
+                    }
                     self.selection.begin(point, radius);
                 }
             }
             2 if self.editor.active() => self.editor.update(point),
-            2 => self.selection.update(point),
+            2 => {
+                if self.click_target.is_some_and(|(start, _)| start != point) {
+                    self.click_target = None;
+                }
+                self.selection.update(point);
+            }
             3 if self.editor.active() => self.editor.finish(point),
             3 => {
+                let snap = self
+                    .click_target
+                    .take()
+                    .filter(|(start, _)| *start == point)
+                    .map(|(_, target)| target);
                 self.selection.update(point);
                 // Preserve a valid 1 px drag even below the shared window-click threshold.
-                self.selection.finish(point, self.selection.rect);
+                self.selection.finish(point, self.selection.rect.or(snap));
             }
             _ => return Err(Status::Invalid),
         }
@@ -169,7 +193,28 @@ impl Document {
         self.selection.rect
     }
 
+    pub(crate) fn hover(&self, x: f64, y: f64) -> Option<PixelRect> {
+        if self.selection.rect.is_some() || self.selection.active() {
+            return None;
+        }
+        self.target_at(self.map?, x, y)
+    }
+
+    fn target_at(&self, map: DisplayMap, x: f64, y: f64) -> Option<PixelRect> {
+        let rect = self.frame.windows.as_ref()?.at(x, y)?;
+        let start = map.point(rect.left, rect.top).ok()?;
+        let end = map.point(rect.right, rect.bottom).ok()?;
+        let bounds = PixelRect {
+            left: start.x,
+            top: start.y,
+            right: end.x,
+            bottom: end.y,
+        };
+        bounds.size().map(|_| bounds)
+    }
+
     pub(crate) fn cancel_gesture(&mut self) -> bool {
+        self.click_target = None;
         self.editor.cancel() || self.selection.cancel_drag()
     }
 
@@ -189,6 +234,9 @@ impl Document {
             2 => self.editor.undo(),
             3 => self.editor.redo(),
             4 => self.editor.delete(),
+            5 => self
+                .selection
+                .fullscreen(self.map.ok_or(Status::Invalid)?.bounds),
             _ => return Err(Status::Invalid),
         }
         Ok(())

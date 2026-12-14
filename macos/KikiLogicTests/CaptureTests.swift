@@ -130,6 +130,47 @@ struct CaptureTests {
                 ["已有.png", "无手柄.png", "选区.png"].sorted())
     }
 
+    @Test func windowPreviewSnapsAboveOverlappingWindowsAndFullScreenUsesBackingPixels() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture()
+        let captured = try engine.takeFrame(session: session)
+        let frame = try #require(captured)
+        #expect(throws: EngineFailure.stale) {
+            try engine.attachDisplay(session: session, id: frame.displayID, size: CGSize(width: 48, height: 64))
+        }
+        try engine.attachDisplay(session: session, id: frame.displayID, size: CGSize(width: 64, height: 48))
+        let overlap = CGPoint(x: 20, y: 14)
+        let front = CGRect(x: 4, y: 4, width: 20, height: 16)
+        let back = CGRect(x: 18, y: 12, width: 24, height: 24)
+        #expect(try engine.hoveredWindow(session: session, at: overlap) == front)
+        #expect(try engine.hoveredWindow(session: session, at: CGPoint(x: 35, y: 30)) == back)
+        #expect(try engine.hoveredWindow(session: session, at: CGPoint(x: 62, y: 45)) == nil)
+        #expect(try engine.selection(session: session) == nil)
+
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: overlap)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: overlap)
+        #expect(try engine.selection(session: session) == front)
+        #expect(try engine.hoveredWindow(session: session, at: overlap) == nil)
+        try engine.edit(session: session, action: KIKI_FULL_SCREEN)
+        #expect(try engine.selection(session: session) == CGRect(x: 0, y: 0, width: 64, height: 48))
+
+        engine.cancel(session: session)
+        #expect(throws: EngineFailure.stale) { try engine.hoveredWindow(session: session, at: overlap) }
+    }
+
+    @Test func draggingOverWindowKeepsAnExactOnePixelSelection() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture()
+        _ = try engine.takeFrame(session: session)
+        try engine.attachDisplay(session: session, id: 42, size: CGSize(width: 64, height: 48))
+        let start = CGPoint(x: 10, y: 10)
+        let end = CGPoint(x: 11, y: 11)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: start)
+        try engine.drag(session: session, phase: KIKI_DRAG_UPDATE, point: end)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: end)
+        #expect(try engine.selection(session: session) == CGRect(x: 10, y: 10, width: 1, height: 1))
+    }
+
     private func decode(_ data: Data) throws -> CGImage {
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))

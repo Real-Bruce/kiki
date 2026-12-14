@@ -88,7 +88,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 2, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 3, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -143,9 +143,13 @@ final class RustEngineClient: EngineClient {
     func selection(session: UInt64) throws -> CGRect? {
         var rect = KikiSelection()
         try EngineFailure.check(kiki_engine_selection(handle, session, &rect))
-        guard rect.right > rect.left, rect.bottom > rect.top else { return nil }
-        return CGRect(x: Int(rect.left), y: Int(rect.top), width: Int(rect.right - rect.left),
-                      height: Int(rect.bottom - rect.top))
+        return rect.bounds
+    }
+
+    func hoveredWindow(session: UInt64, at point: CGPoint) throws -> CGRect? {
+        var rect = KikiSelection()
+        try EngineFailure.check(kiki_engine_hover(handle, session, point.x, point.y, &rect))
+        return rect.bounds
     }
 
     func cancelGesture(session: UInt64) -> Bool {
@@ -196,6 +200,13 @@ final class RustEngineClient: EngineClient {
         return session
     }
     #endif
+}
+
+private extension KikiSelection {
+    var bounds: CGRect? {
+        guard right > left, bottom > top else { return nil }
+        return CGRect(x: Int(left), y: Int(top), width: Int(right) - Int(left), height: Int(bottom) - Int(top))
+    }
 }
 
 // Rust snapshots and encoded buffers are immutable and own their data across worker calls.

@@ -3,7 +3,7 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case arrow, undo, save, copy, cancel, redo, delete
+    case arrow, undo, save, copy, cancel, redo, delete, fullScreen
 
     static let toolbar: [Self] = [.arrow, .undo, .save, .copy, .cancel]
 
@@ -16,6 +16,7 @@ enum CaptureAction {
         case .cancel: return "取消（Esc）"
         case .redo: return "重做（⇧⌘Z）"
         case .delete: return "删除标注"
+        case .fullScreen: return "选择当前屏幕（F）"
         }
     }
 
@@ -28,6 +29,7 @@ enum CaptureAction {
         case .cancel: return "xmark"
         case .redo: return "arrow.uturn.forward"
         case .delete: return "trash"
+        case .fullScreen: return "display"
         }
     }
 
@@ -40,6 +42,7 @@ enum CaptureAction {
         default: break
         }
         switch (flags, event.charactersIgnoringModifiers?.lowercased()) {
+        case ([], "f"): return .fullScreen
         case (.command, "s"): return .save
         case (.command, "z"): return .undo
         case ([.command, .shift], "z"): return .redo
@@ -51,6 +54,7 @@ enum CaptureAction {
 @MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
+    @Published private(set) var windowPreview: CGRect?
     @Published private(set) var arrows: [KikiArrow] = []
     @Published private(set) var flags = 0
     @Published private(set) var outputMessage: String?
@@ -78,13 +82,23 @@ final class CaptureEditorModel: ObservableObject {
     func drag(_ phase: Int, point: CGPoint) {
         guard !busy else { return }
         do {
-            if phase == KIKI_DRAG_BEGIN { outputMessage = nil }
+            if phase == KIKI_DRAG_BEGIN {
+                outputMessage = nil
+                windowPreview = nil
+            }
             try engine.drag(session: session, phase: phase, point: point, moveSelection: moveSelection)
             try refresh()
+            if phase == KIKI_DRAG_END { hover(at: point) }
         } catch {
             _ = cancelGesture()
             outputMessage = "操作未完成，请重试。"
         }
+    }
+
+    func hover(at point: CGPoint?) {
+        guard !busy else { return }
+        let target = point.flatMap { try? engine.hoveredWindow(session: session, at: $0) }
+        if target != windowPreview { windowPreview = target }
     }
 
     func cancelGesture() -> Bool {
@@ -115,11 +129,13 @@ final class CaptureEditorModel: ObservableObject {
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
+        case .fullScreen: command = KIKI_FULL_SCREEN
         default: return
         }
         do {
             try engine.edit(session: session, action: command)
             try refresh()
+            if action == .fullScreen { windowPreview = nil }
         } catch {
             outputMessage = "操作未完成，请重试。"
         }
@@ -190,12 +206,15 @@ struct CaptureEditor: View {
             Canvas { context, size in
                 var mask = Path(CGRect(origin: .zero, size: size))
                 let selection = model.selection.map(model.displayRect)
+                let preview = model.windowPreview.map(model.displayRect)
                 if let rect = model.selection { drawArrows(context, in: rect) }
-                if let selection { mask.addRect(selection) }
+                if let visible = selection ?? preview { mask.addRect(visible) }
                 context.fill(mask, with: .color(.black.opacity(0.43)), style: FillStyle(eoFill: true))
+                if let outline = selection ?? preview {
+                    context.stroke(Path(outline), with: .color(.white.opacity(0.85)), lineWidth: 2)
+                    context.stroke(Path(outline), with: .color(accent), lineWidth: 1)
+                }
                 guard let selection else { return }
-                context.stroke(Path(selection), with: .color(.white.opacity(0.85)), lineWidth: 2)
-                context.stroke(Path(selection), with: .color(accent), lineWidth: 1)
                 for point in handles(of: selection) {
                     let grip = Path(roundedRect: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6),
                                     cornerRadius: 1)
@@ -203,7 +222,7 @@ struct CaptureEditor: View {
                     context.stroke(grip, with: .color(accent), lineWidth: 1)
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
-            SelectionPointer(onDrag: model.drag)
+            SelectionPointer(onDrag: model.drag, onHover: model.hover)
             if let selection = model.selection {
                 let bounds = model.displayRect(selection)
                 let toolbar = toolbarFrame(around: bounds)
@@ -229,7 +248,7 @@ struct CaptureEditor: View {
                         .allowsHitTesting(false)
                 }
             } else {
-                Text("拖动框选 · Esc 退出")
+                Text("单击选窗 · 拖动框选 · F 选整屏 · Esc 退出")
                     .font(.callout)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
@@ -320,23 +339,43 @@ private extension KikiVertex {
 
 private struct SelectionPointer: NSViewRepresentable {
     let onDrag: (Int, CGPoint) -> Void
+    let onHover: (CGPoint?) -> Void
 
     func makeNSView(context: Context) -> PointerView {
         let view = PointerView()
-        view.onDrag = onDrag
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: PointerView, context: Context) { view.onDrag = onDrag }
+    func updateNSView(_ view: PointerView, context: Context) {
+        view.onDrag = onDrag
+        view.onHover = onHover
+    }
 
     final class PointerView: NSView {
         var onDrag: ((Int, CGPoint) -> Void)?
+        var onHover: ((CGPoint?) -> Void)?
+        private var hoverArea: NSTrackingArea?
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
         override func mouseDown(with event: NSEvent) { send(KIKI_DRAG_BEGIN, event) }
         override func mouseDragged(with event: NSEvent) { send(KIKI_DRAG_UPDATE, event) }
         override func mouseUp(with event: NSEvent) { send(KIKI_DRAG_END, event) }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverArea { removeTrackingArea(hoverArea) }
+            let area = NSTrackingArea(rect: .zero,
+                options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+                owner: self, userInfo: nil)
+            addTrackingArea(area)
+            hoverArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+        override func mouseMoved(with event: NSEvent) { onHover?(convert(event.locationInWindow, from: nil)) }
+        override func mouseExited(with event: NSEvent) { onHover?(nil) }
 
         private func send(_ phase: Int, _ event: NSEvent) {
             onDrag?(phase, convert(event.locationInWindow, from: nil))
