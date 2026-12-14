@@ -58,9 +58,9 @@ final class CaptureState: ObservableObject {
         return id
     }
 
-    func takeFrame(for id: UInt64) throws -> CaptureFrame? {
+    func takeDesktop(for id: UInt64) throws -> [CaptureFrame]? {
         guard id == session, let engine else { throw EngineFailure.stale }
-        return try engine.takeFrame(session: id)
+        return try engine.takeDesktop(session: id)
     }
 
     func editorClient(for id: UInt64) throws -> RustEngineClient {
@@ -77,6 +77,8 @@ final class CaptureState: ObservableObject {
         if error as? EngineFailure == .noPermission {
             permissionGranted = false
             statusMessage = "需要屏幕录制权限才能截图。kiki 仅在截图时读取屏幕，不采集声音。授权后如有系统提示，请退出并重新打开 kiki。"
+        } else if error as? EngineFailure == .tooLarge {
+            statusMessage = "显示器的截图总尺寸超过上限。"
         } else {
             statusMessage = "未能取得屏幕画面，请重新开始截图。"
         }

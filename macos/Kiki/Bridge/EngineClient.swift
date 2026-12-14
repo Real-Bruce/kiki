@@ -8,7 +8,7 @@ struct CaptureShortcut: Equatable {
 }
 
 enum EngineFailure: Error, Equatable {
-    case invalid, busy, stale, noPermission, shortcutUnavailable, failed
+    case invalid, busy, stale, noPermission, shortcutUnavailable, tooLarge, failed
 
     static func check(_ status: KikiStatus) throws {
         switch Int(status) {
@@ -18,6 +18,7 @@ enum EngineFailure: Error, Equatable {
         case KIKI_STALE: throw Self.stale
         case KIKI_NO_PERMISSION: throw Self.noPermission
         case KIKI_HOTKEY_UNAVAILABLE: throw Self.shortcutUnavailable
+        case KIKI_TOO_LARGE: throw Self.tooLarge
         default: throw Self.failed
         }
     }
@@ -28,6 +29,8 @@ final class CaptureFrame {
     let height: Int
     let rowBytes: Int
     let displayID: UInt32
+    let bounds: CGRect
+    let rotation: Double
     private let handle: OpaquePointer
     private let bytes: UnsafePointer<UInt8>
     private let length: Int
@@ -48,6 +51,8 @@ final class CaptureFrame {
         height = Int(view.height)
         rowBytes = Int(view.row_bytes)
         displayID = view.display_id
+        bounds = CGRect(x: view.x, y: view.y, width: view.point_width, height: view.point_height)
+        rotation = view.rotation
     }
 
     deinit { kiki_frame_release(handle) }
@@ -78,7 +83,7 @@ protocol EngineClient: AnyObject {
     func loadShortcut() -> CaptureShortcut
     func setShortcut(_ shortcut: CaptureShortcut, handler: @escaping KikiHotkeyCallback) throws
     func beginCapture() throws -> UInt64
-    func takeFrame(session: UInt64) throws -> CaptureFrame?
+    func takeDesktop(session: UInt64) throws -> [CaptureFrame]?
     func cancel(session: UInt64)
     func close()
 }
@@ -88,7 +93,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 3, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 4, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -120,13 +125,21 @@ final class RustEngineClient: EngineClient {
         return session
     }
 
-    func takeFrame(session: UInt64) throws -> CaptureFrame? {
-        var frame: OpaquePointer?
-        let status = kiki_engine_take_frame(handle, session, &frame)
+    func takeDesktop(session: UInt64) throws -> [CaptureFrame]? {
+        var desktop: OpaquePointer?
+        let status = kiki_engine_take_desktop(handle, session, &desktop)
         if status == KIKI_PENDING { return nil }
         try EngineFailure.check(status)
-        guard let frame else { throw EngineFailure.failed }
-        return try CaptureFrame(owning: frame)
+        guard let desktop else { throw EngineFailure.failed }
+        defer { kiki_desktop_release(desktop) }
+        let count = kiki_desktop_count(desktop)
+        guard (1...16).contains(count) else { throw EngineFailure.failed }
+        return try (0..<count).map { index in
+            var frame: OpaquePointer?
+            try EngineFailure.check(kiki_desktop_frame(desktop, index, &frame))
+            guard let frame else { throw EngineFailure.failed }
+            return try CaptureFrame(owning: frame)
+        }
     }
 
     func cancel(session: UInt64) { _ = kiki_engine_cancel(handle, session) }
@@ -157,23 +170,24 @@ final class RustEngineClient: EngineClient {
         return kiki_engine_cancel_gesture(handle, session, &changed) == KIKI_OK && changed != 0
     }
 
-    func edit(session: UInt64, action: Int) throws {
-        try EngineFailure.check(kiki_engine_edit(handle, session, UInt32(action)))
+    func edit(session: UInt64, action: Int, display: UInt32 = 0) throws {
+        try EngineFailure.check(kiki_engine_edit(handle, session, UInt32(action), display))
     }
 
-    func arrows(session: UInt64) throws -> ([KikiArrow], Int) {
+    func arrows(session: UInt64) throws -> ([KikiArrow], Int, KikiRenderLayout) {
         var count = 0
         var flags: UInt32 = 0
-        try EngineFailure.check(kiki_engine_arrows(handle, session, nil, 0, &count, &flags))
+        var layout = KikiRenderLayout()
+        try EngineFailure.check(kiki_engine_arrows(handle, session, nil, 0, &count, &flags, &layout))
         guard (0...1024).contains(count) else { throw EngineFailure.invalid }
         var arrows = [KikiArrow](repeating: KikiArrow(), count: count)
         if count > 0 {
             try arrows.withUnsafeMutableBufferPointer { buffer in
                 try EngineFailure.check(kiki_engine_arrows(handle, session, buffer.baseAddress,
-                                                           buffer.count, &count, &flags))
+                                                           buffer.count, &count, &flags, &layout))
             }
         }
-        return (arrows, Int(flags))
+        return (arrows, Int(flags), layout)
     }
 
     func export(session: UInt64) throws -> CaptureExport {
@@ -184,6 +198,14 @@ final class RustEngineClient: EngineClient {
     }
 
     #if DEBUG
+    func takeFrame(session: UInt64) throws -> CaptureFrame? { try takeDesktop(session: session)?.first }
+
+    func beginMixedFixture(withGap: Bool = false) throws -> UInt64 {
+        var session: UInt64 = 0
+        try EngineFailure.check(kiki_engine_begin_mixed_fixture(handle, withGap ? 1 : 0, &session))
+        return session
+    }
+
     func beginEditorFixture() throws -> UInt64 {
         var session: UInt64 = 0
         try EngineFailure.check(kiki_engine_begin_editor_fixture(handle, &session))
@@ -205,7 +227,7 @@ final class RustEngineClient: EngineClient {
 private extension KikiSelection {
     var bounds: CGRect? {
         guard right > left, bottom > top else { return nil }
-        return CGRect(x: Int(left), y: Int(top), width: Int(right) - Int(left), height: Int(bottom) - Int(top))
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 }
 

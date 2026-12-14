@@ -1,5 +1,4 @@
-/// Quartz points with the origin at the top left of the main display, or at the top
-/// left of the captured display after clipping and translation.
+/// Quartz points with the origin at the top left of the main display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PointRect {
     pub(crate) left: f64,
@@ -25,16 +24,16 @@ impl PointRect {
         x >= self.left && x < self.right && y >= self.top && y < self.bottom
     }
 
-    fn clipped_to(self, display: Self) -> Option<Self> {
+    pub(crate) fn intersection(self, display: Self) -> Option<Self> {
         let left = self.left.max(display.left);
         let top = self.top.max(display.top);
         let right = self.right.min(display.right);
         let bottom = self.bottom.min(display.bottom);
         (right > left && bottom > top).then_some(Self {
-            left: left - display.left,
-            top: top - display.top,
-            right: right - display.left,
-            bottom: bottom - display.top,
+            left,
+            top,
+            right,
+            bottom,
         })
     }
 }
@@ -47,7 +46,6 @@ pub(crate) struct WindowCandidate {
 }
 
 pub(crate) struct WindowTargets {
-    pub(crate) display: PointRect,
     front_to_back: Vec<(PointRect, bool)>,
 }
 
@@ -69,16 +67,13 @@ impl WindowTargets {
             })
             .filter_map(|window| {
                 Some((
-                    window.bounds.clipped_to(display)?,
+                    window.bounds.intersection(display)?,
                     window.level == normal_level,
                 ))
             })
             .take(MAX_WINDOWS)
             .collect();
-        Self {
-            display,
-            front_to_back,
-        }
+        Self { front_to_back }
     }
 
     pub(crate) fn at(&self, x: f64, y: f64) -> Option<PointRect> {
@@ -120,15 +115,15 @@ mod tests {
             0,
         );
         assert_eq!(
-            targets.at(1750.0, 300.0),
-            PointRect::from_size(1620.0, 0.0, 300.0, 460.0)
+            targets.at(-170.0, 100.0),
+            PointRect::from_size(-300.0, -200.0, 300.0, 460.0)
         );
         assert_eq!(
-            targets.at(1500.0, 290.0),
-            PointRect::from_size(1420.0, 20.0, 480.0, 620.0)
+            targets.at(-420.0, 90.0),
+            PointRect::from_size(-500.0, -180.0, 480.0, 620.0)
         );
-        assert_eq!(targets.at(1620.0, 220.0), None);
-        assert_eq!(targets.at(1920.0, 300.0), None);
-        assert_eq!(targets.at(1.0, 1.0), None);
+        assert_eq!(targets.at(-300.0, 20.0), None);
+        assert_eq!(targets.at(0.0, 100.0), None);
+        assert_eq!(targets.at(-1919.0, -199.0), None);
     }
 }

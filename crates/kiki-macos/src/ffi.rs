@@ -1,5 +1,6 @@
+use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
 use crate::document::Arrow;
-use crate::engine::{Engine, Frame, Status};
+use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
     hotkey::{Callback, Registration, Shortcut},
@@ -18,19 +19,25 @@ pub(crate) struct FrameView {
     height: u32,
     row_bytes: u32,
     display_id: u32,
+    x: f64,
+    y: f64,
+    point_width: f64,
+    point_height: f64,
+    rotation: f64,
 }
 
 #[repr(C)]
 #[derive(Default)]
 struct SelectionView {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
 }
 
 impl From<PixelRect> for SelectionView {
     fn from(rect: PixelRect) -> Self {
+        let rect = logical_rect(rect);
         Self {
             left: rect.left,
             top: rect.top,
@@ -68,12 +75,9 @@ unsafe extern "C" fn kiki_engine_export(
         if document.edit_flags() & 4 != 0 {
             return Err(Status::Busy);
         }
-        let selection = document.selection().ok_or(Status::Invalid)?;
-        let snapshot = Export {
-            frame: document.frame.clone(),
-            selection,
-            arrows: document.arrows().collect(),
-        };
+        let plan = document.plan().ok_or(Status::Invalid)?;
+        let arrows = document.arrows(plan.layout).collect();
+        let snapshot = Export { plan, arrows };
         // SAFETY: The output pointer is still valid and the caller takes ownership of the snapshot.
         unsafe { output.write(Box::into_raw(Box::new(snapshot))) };
         Ok(())
@@ -142,7 +146,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    3
+    4
 }
 
 #[unsafe(no_mangle)]
@@ -240,26 +244,63 @@ unsafe extern "C" fn kiki_engine_cancel(engine: *mut Engine, session: u64) -> St
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_engine_take_frame(
+unsafe extern "C" fn kiki_engine_take_desktop(
     engine: *mut Engine,
     session: u64,
+    desktop: *mut *const Desktop,
+) -> Status {
+    ffi_status(|| {
+        if desktop.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller provides writable storage and grants exclusive main-thread access.
+        let engine = unsafe {
+            desktop.write(ptr::null());
+            engine.as_mut()
+        }
+        .ok_or(Status::Invalid)?;
+        let result = Arc::into_raw(engine.take_desktop(session)?);
+        // SAFETY: The caller accepts ownership of the resulting desktop handle.
+        unsafe { desktop.write(result) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_desktop_count(desktop: *const Desktop) -> usize {
+    // SAFETY: A non-null handle must stay live through the call. The desktop is immutable.
+    unsafe { desktop.as_ref() }.map_or(0, |scene| scene.frames.len())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_desktop_frame(
+    desktop: *const Desktop,
+    index: usize,
     frame: *mut *const Frame,
 ) -> Status {
     ffi_status(|| {
         if frame.is_null() {
             return Err(Status::Invalid);
         }
-        // SAFETY: The caller provides writable output storage and a live, serialized engine.
-        let engine = unsafe {
+        // SAFETY: The caller holds the immutable desktop and provides writable output storage.
+        let desktop = unsafe {
             frame.write(ptr::null());
-            engine.as_mut()
+            desktop.as_ref()
         }
         .ok_or(Status::Invalid)?;
-        let result = Arc::into_raw(engine.take_frame(session)?);
-        // SAFETY: Output storage is still valid and the caller takes ownership of the new frame.
-        unsafe { frame.write(result) };
+        let image = desktop.frames.get(index).ok_or(Status::Invalid)?;
+        // SAFETY: The output points to storage for the caller's independently owned handle.
+        unsafe { frame.write(Arc::into_raw(image.clone())) };
         Ok(())
     })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_desktop_release(desktop: *const Desktop) {
+    if !desktop.is_null() {
+        // SAFETY: The caller relinquishes an owned desktop handle exactly once.
+        let _ = catch_unwind(|| drop(unsafe { Arc::from_raw(desktop) }));
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -279,6 +320,11 @@ unsafe extern "C" fn kiki_frame_view(frame: *const Frame, view: *mut FrameView) 
                 height: frame.height,
                 row_bytes: frame.row_bytes,
                 display_id: frame.display_id,
+                x: frame.bounds.left,
+                y: frame.bounds.top,
+                point_width: frame.bounds.right - frame.bounds.left,
+                point_height: frame.bounds.bottom - frame.bounds.top,
+                rotation: frame.rotation,
             });
         }
         Ok(())
@@ -329,11 +375,16 @@ unsafe extern "C" fn kiki_engine_drag(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_engine_edit(engine: *mut Engine, session: u64, action: u32) -> Status {
+unsafe extern "C" fn kiki_engine_edit(
+    engine: *mut Engine,
+    session: u64,
+    action: u32,
+    display_id: u32,
+) -> Status {
     ffi_status(|| {
         // SAFETY: The caller grants exclusive engine access on the main thread.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
-        engine.document(session)?.command(action)
+        engine.document(session)?.command(action, display_id)
     })
 }
 
@@ -345,26 +396,35 @@ unsafe extern "C" fn kiki_engine_arrows(
     capacity: usize,
     count: *mut usize,
     flags: *mut u32,
+    layout: *mut RenderLayout,
 ) -> Status {
     ffi_status(|| {
-        if count.is_null() || flags.is_null() || (arrows.is_null() && capacity != 0) {
+        if count.is_null()
+            || flags.is_null()
+            || layout.is_null()
+            || (arrows.is_null() && capacity != 0)
+        {
             return Err(Status::Invalid);
         }
         // SAFETY: The caller grants exclusive access to the main-thread engine and writable
         // storage for the two output fields and any provided arrow buffer.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
         let document = engine.document(session)?;
-        let length = document.arrows().count();
+        let projection = document
+            .plan()
+            .map_or_else(RenderLayout::default, |plan| plan.layout);
+        let length = document.arrows(projection).count();
         // SAFETY: Both metadata pointers have been checked and accept their respective types.
         unsafe {
             count.write(length);
             flags.write(document.edit_flags());
+            layout.write(projection);
         }
         if !arrows.is_null() {
             if capacity < length {
                 return Err(Status::Invalid);
             }
-            for (index, arrow) in document.arrows().enumerate() {
+            for (index, arrow) in document.arrows(projection).enumerate() {
                 // SAFETY: The provided capacity covers every written element; the layout is C-compatible.
                 unsafe { arrows.add(index).write(arrow) };
             }
@@ -460,7 +520,7 @@ unsafe extern "C" fn kiki_engine_begin_fixture(
         // SAFETY: The caller grants exclusive access to the engine for this call.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
         let (id, job) = engine.begin()?;
-        job.complete(Ok(frame));
+        job.complete(Desktop::new(vec![frame], None));
         // SAFETY: The validated non-null output points to writable storage for one session ID.
         unsafe { session.write(id) };
         Ok(())
@@ -489,17 +549,18 @@ unsafe extern "C" fn kiki_engine_begin_editor_fixture(
         let mut frame = Frame::new(bytes, width, height, stride, 42)?;
         let bounds =
             |x, y, width, height| PointRect::from_size(x, y, width, height).ok_or(Status::Invalid);
-        frame.windows = Some(WindowTargets::new(
-            bounds(-64.0, -48.0, 64.0, 48.0)?,
+        frame.bounds = bounds(0.0, 0.0, 64.0, 48.0)?;
+        let windows = WindowTargets::new(
+            frame.bounds,
             [
                 WindowCandidate {
-                    bounds: bounds(-60.0, -44.0, 20.0, 16.0)?,
+                    bounds: bounds(4.0, 4.0, 20.0, 16.0)?,
                     owner: 1,
                     level: 0,
                     alpha: 1.0,
                 },
                 WindowCandidate {
-                    bounds: bounds(-46.0, -36.0, 24.0, 24.0)?,
+                    bounds: bounds(18.0, 12.0, 24.0, 24.0)?,
                     owner: 2,
                     level: 0,
                     alpha: 1.0,
@@ -507,12 +568,49 @@ unsafe extern "C" fn kiki_engine_begin_editor_fixture(
             ],
             0,
             0,
-        ));
+        );
         // SAFETY: The caller grants exclusive access to the engine for the test action.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
         let (id, job) = engine.begin()?;
-        job.complete(Ok(frame));
+        job.complete(Desktop::new(vec![frame], Some(windows)));
         // SAFETY: The caller provides writable storage for one session identifier.
+        unsafe { session.write(id) };
+        Ok(())
+    })
+}
+
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_begin_mixed_fixture(
+    engine: *mut Engine,
+    with_gap: u8,
+    session: *mut u64,
+) -> Status {
+    ffi_status(|| {
+        use crate::window_targets::PointRect;
+
+        if session.is_null() {
+            return Err(Status::Invalid);
+        }
+        let make = |id, x, size: u32, r| {
+            let mut bytes = vec![0; (size * size * 4) as usize];
+            for pixel in bytes.chunks_exact_mut(4) {
+                pixel.copy_from_slice(&[10, 40, r, 255]);
+            }
+            let mut frame = Frame::new(bytes, size, size, size * 4, id)?;
+            frame.bounds = PointRect::from_size(x, 0., 100., 100.).ok_or(Status::Invalid)?;
+            Ok::<_, Status>(frame)
+        };
+        let right_x = if with_gap == 0 { 0.0 } else { 20.0 };
+        let desktop = Desktop::new(
+            vec![make(41, -100., 100, 45)?, make(42, right_x, 200, 180)?],
+            None,
+        )?;
+        // SAFETY: The caller grants exclusive access to the main-thread engine.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let (id, job) = engine.begin()?;
+        job.complete(Ok(desktop));
+        // SAFETY: The caller provides writable storage for one session ID.
         unsafe { session.write(id) };
         Ok(())
     })

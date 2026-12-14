@@ -4,30 +4,26 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use kiki_core::geometry::PixelRect;
 use objc2::{
     msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool},
 };
-use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage,
     CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSData, NSString};
 
+use crate::desktop::Plan;
 use crate::document::Arrow;
-use crate::engine::{Frame, Status};
+use crate::engine::Status;
 
 pub(crate) struct Export {
-    pub(crate) frame: Arc<Frame>,
-    pub(crate) selection: PixelRect,
+    pub(crate) plan: Plan,
     pub(crate) arrows: Vec<Arrow>,
 }
 
@@ -46,32 +42,10 @@ unsafe extern "C" {
 }
 
 impl Export {
-    fn cropped_pixels(&self) -> Result<(Vec<u8>, usize, usize), Status> {
-        let (width, height) = self.selection.size().ok_or(Status::Invalid)?;
-        let width = width as usize;
-        let height = height as usize;
-        let stride = self.frame.row_bytes as usize;
-        let left = usize::try_from(self.selection.left).map_err(|_| Status::Invalid)?;
-        let top = usize::try_from(self.selection.top).map_err(|_| Status::Invalid)?;
-        if left + width > self.frame.width as usize || top + height > self.frame.height as usize {
-            return Err(Status::Invalid);
-        }
-        let mut pixels = Vec::new();
-        let length = width
-            .checked_mul(height)
-            .and_then(|area| area.checked_mul(4))
-            .ok_or(Status::Invalid)?;
-        pixels
-            .try_reserve_exact(length)
-            .map_err(|_| Status::Failed)?;
-        for row in self.frame.bytes.chunks_exact(stride).skip(top).take(height) {
-            pixels.extend_from_slice(&row[left * 4..(left + width) * 4]);
-        }
-        Ok((pixels, width, height))
-    }
-
     pub(crate) fn encode(&self) -> Result<Png, Status> {
-        let (mut pixels, width, height) = self.cropped_pixels()?;
+        let mut pixels = self.plan.pixels()?;
+        let width = self.plan.layout.width as usize;
+        let height = self.plan.layout.height as usize;
         // SAFETY: The CoreGraphics color-space name is process-stable. Pixels remains exclusively
         // borrowed and covers the context's full width × height × 4 until encoding finishes.
         let context = unsafe {
@@ -87,12 +61,23 @@ impl Export {
             )
         }
         .ok_or(Status::Failed)?;
-        CGContext::translate_ctm(
-            Some(&context),
-            -f64::from(self.selection.left),
-            f64::from(self.selection.bottom),
-        );
-        CGContext::scale_ctm(Some(&context), 1.0, -1.0);
+        let ctx = Some(&*context);
+        CGContext::translate_ctm(ctx, 0.0, height as f64);
+        CGContext::scale_ctm(ctx, 1.0, -1.0);
+        // An annotation spanning a physical gap must leave the gap transparent.
+        CGContext::begin_path(ctx);
+        for tile in &self.plan.tiles {
+            let rect = tile.destination;
+            let (width, height) = rect.size().ok_or(Status::Invalid)?;
+            CGContext::add_rect(
+                ctx,
+                CGRect::new(
+                    CGPoint::new(f64::from(rect.left), f64::from(rect.top)),
+                    CGSize::new(f64::from(width), f64::from(height)),
+                ),
+            );
+        }
+        CGContext::clip(ctx);
         for arrow in &self.arrows {
             draw_arrow(&context, arrow);
         }

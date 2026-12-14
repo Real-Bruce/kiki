@@ -39,7 +39,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     private static weak var active: KikiDelegate?
     let state = CaptureState(engine: try? RustEngineClient())
     private var settingsWindow: NSWindow?
-    private var captureWindow: NSWindow?
+    private var captureWindows: [UInt32: FreezeWindow] = [:]
     private var editor: CaptureEditorModel?
     private var isOutputRunning = false
     private var captureTask: Task<Void, Never>?
@@ -57,14 +57,20 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                               name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         workspace.addObserver(self, selector: #selector(invalidateCapture),
                               name: NSWorkspace.screensDidSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(spaceDidChange),
+                              name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(invalidateCapture),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         showSettings()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if captureWindow == nil { showSettings() }
+        if captureWindows.isEmpty { showSettings() }
         return false
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        editor?.moveSelection = false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -93,22 +99,22 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     }
 
     func startCapture() {
-        guard captureTask == nil, captureWindow == nil, !isOutputRunning else { return }
+        guard captureTask == nil, captureWindows.isEmpty, !isOutputRunning else { return }
         let focused = NSWorkspace.shared.frontmostApplication
         previousApp = focused?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : focused
         captureTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { captureTask = nil }
             do {
-                // Let the native menu close before reading the display under the pointer.
+                // Let the native menu close before freezing the desktop.
                 try await Task.sleep(for: .milliseconds(150))
                 let session = try state.begin()
                 let clock = ContinuousClock()
                 let deadline = clock.now.advanced(by: .seconds(5))
                 while clock.now < deadline {
                     try Task.checkCancellation()
-                    if let frame = try state.takeFrame(for: session) {
-                        try showFrame(frame, session: session)
+                    if let frames = try state.takeDesktop(for: session) {
+                        try showDesktop(frames, session: session)
                         return
                     }
                     try await Task.sleep(for: .milliseconds(16))
@@ -117,63 +123,96 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             } catch is CancellationError {
                 state.cancel()
             } catch {
-                state.cancel()
+                dismissCapture(restoreFocus: false)
                 state.report(error)
                 showSettings(refreshPermission: false)
             }
         }
     }
 
-    private func showFrame(_ frame: CaptureFrame, session: UInt64) throws {
-        guard let screen = NSScreen.screens.first(where: {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-                == frame.displayID
-        }), let image = frame.makeImage() else { throw EngineFailure.failed }
-        let model = try CaptureEditorModel(engine: state.editorClient(for: session), session: session,
-                                           frame: frame, screenSize: screen.frame.size)
-        let visible = screen.visibleFrame
-        let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
-                          width: visible.width, height: visible.height)
-        let overlay = FreezeWindow(contentRect: screen.frame, styleMask: [.borderless],
-                                   backing: .buffered, defer: false, screen: screen)
-        overlay.setFrame(screen.frame, display: false)
-        overlay.level = .screenSaver
-        overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        overlay.isReleasedWhenClosed = false
-        overlay.isOpaque = true
-        overlay.acceptsMouseMovedEvents = true
-        overlay.backgroundColor = .black
-        overlay.onAction = model.perform
-        overlay.onSpace = { [weak model] active in model?.moveSelection = active }
+    private func showDesktop(_ frames: [CaptureFrame], session: UInt64) throws {
+        let screens = NSScreen.screens.filter { screen in
+            screen.displayID.map { CGDisplayMirrorsDisplay($0) == 0 } ?? false
+        }
+        guard Set(screens.compactMap(\.displayID)) == Set(frames.map(\.displayID)),
+              let mainTop = screens.first(where: { $0.displayID == CGMainDisplayID() })?.frame.maxY
+        else { throw EngineFailure.stale }
+        let initialPointer = NSEvent.mouseLocation
+        let initialDisplay = screens.first(where: { $0.frame.contains(initialPointer) })?.displayID
+            ?? CGMainDisplayID()
+        let client = try state.editorClient(for: session)
+        let model = CaptureEditorModel(engine: client, session: session, frames: frames, initialDisplay: initialDisplay)
+
+        for frame in frames {
+            guard let screen = screens.first(where: { $0.displayID == frame.displayID }),
+                  let image = frame.makeImage(),
+                  abs(frame.bounds.minX - screen.frame.minX) <= 0.5,
+                  abs(frame.bounds.minY - (mainTop - screen.frame.maxY)) <= 0.5,
+                  abs(frame.rotation - CGDisplayRotation(frame.displayID)) <= 0.01
+            else { throw EngineFailure.stale }
+            try client.attachDisplay(session: session, id: frame.displayID, size: screen.frame.size)
+            let visible = screen.visibleFrame
+            let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
+                              width: visible.width, height: visible.height)
+            let overlay = FreezeWindow(contentRect: screen.frame, styleMask: [.borderless],
+                                       backing: .buffered, defer: false, screen: screen)
+            overlay.setFrame(screen.frame, display: false)
+            overlay.level = .screenSaver
+            overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            overlay.isReleasedWhenClosed = false
+            overlay.isOpaque = true
+            overlay.acceptsMouseMovedEvents = true
+            overlay.backgroundColor = .black
+            overlay.onAction = { [weak model] action in
+                let pointer = NSEvent.mouseLocation
+                let display = screens.first(where: { $0.frame.contains(pointer) })?.displayID
+                model?.perform(action, display: display)
+            }
+            overlay.onSpace = { [weak model] active in model?.moveSelection = active }
+            overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
+                                                                        frame: frame, safeArea: safe))
+            captureWindows[frame.displayID] = overlay
+        }
+
         model.onBusyChange = { [weak self] in self?.isOutputRunning = $0 }
-        model.onClose = { [weak self, weak overlay] in
-            guard let self, let overlay, captureWindow === overlay else { return }
+        model.onClose = { [weak self, weak model] in
+            guard let self, let model, editor === model else { return }
             dismissCapture()
         }
-        model.chooseSavePath = { [weak overlay] in
-            guard let overlay else { return nil }
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [.png]
-            panel.canCreateDirectories = true
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyyMMdd_HHmmss"
-            panel.nameFieldStringValue = "kiki_\(formatter.string(from: Date())).png"
-            let response = await panel.beginSheetModal(for: overlay)
-            guard response == .OK else { return nil }
-            return panel.url?.path
+        model.chooseSavePath = { [weak self, weak model] in
+            guard let self, let model else { return nil }
+            return await chooseSavePath(for: model.controlDisplay)
         }
-        overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image, safeArea: safe))
         editor = model
-        captureWindow = overlay
         NSApp.activate()
+        for window in captureWindows.values { window.orderFrontRegardless() }
+        (captureWindows[initialDisplay] ?? captureWindows.values.first)?.makeKeyAndOrderFront(nil)
+        model.hover(at: CGPoint(x: initialPointer.x, y: mainTop - initialPointer.y), display: initialDisplay)
+    }
+
+    private func chooseSavePath(for display: UInt32) async -> String? {
+        guard let overlay = captureWindows[display] ?? captureWindows.values.first else { return nil }
         overlay.makeKeyAndOrderFront(nil)
-        let pointer = NSEvent.mouseLocation
-        model.hover(at: CGPoint(x: pointer.x - screen.frame.minX, y: screen.frame.maxY - pointer.y))
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        panel.nameFieldStringValue = "kiki_\(formatter.string(from: Date())).png"
+        let response = await panel.beginSheetModal(for: overlay)
+        return response == .OK ? panel.url?.path : nil
     }
 
     @objc nonisolated private func invalidateCapture() {
         Task { @MainActor [weak self] in self?.dismissCapture(restoreFocus: false) }
+    }
+
+    @objc nonisolated private func spaceDidChange() {
+        Task { @MainActor [weak self] in
+            guard let self, self.editor != nil else { return }
+            self.dismissCapture(restoreFocus: false)
+        }
     }
 
     private func dismissCapture(restoreFocus: Bool = true) {
@@ -181,12 +220,13 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         editor?.invalidate()
         editor = nil
         state.cancel()
-        let wasVisible = captureWindow != nil
-        if let captureWindow, let sheet = captureWindow.attachedSheet {
-            captureWindow.endSheet(sheet, returnCode: .cancel)
+        let windows = Array(captureWindows.values)
+        captureWindows.removeAll()
+        let wasVisible = windows.contains(where: \.isVisible)
+        for window in windows {
+            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+            window.close()
         }
-        captureWindow?.close()
-        captureWindow = nil
         if restoreFocus, wasVisible, NSApp.isActive, let previousApp {
             NSApp.yieldActivation(to: previousApp)
             previousApp.activate(from: .current)
@@ -221,10 +261,11 @@ private final class FreezeWindow: NSWindow {
         if event.keyCode == 49 { onSpace?(false) } else { super.keyUp(with: event) }
     }
 
-    override func resignKey() {
-        onSpace?(false)
-        super.resignKey()
-    }
-
     override func cancelOperation(_ sender: Any?) { onAction?(.cancel) }
+}
+
+private extension NSScreen {
+    var displayID: UInt32? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
 }

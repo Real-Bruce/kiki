@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 typedef struct KikiEngine KikiEngine;
+typedef struct KikiDesktop KikiDesktop;
 typedef struct KikiFrame KikiFrame;
 typedef struct KikiExport KikiExport;
 typedef struct KikiPng KikiPng;
@@ -19,6 +20,7 @@ enum {
     KIKI_FAILED = 5,
     KIKI_NO_PERMISSION = 6,
     KIKI_HOTKEY_UNAVAILABLE = 7,
+    KIKI_TOO_LARGE = 8,
 };
 
 // The frame owns premultiplied BGRA8 bytes in sRGB, top row first.
@@ -29,6 +31,7 @@ typedef struct KikiFrameView {
     uint32_t height;
     uint32_t row_bytes;
     uint32_t display_id;
+    double x, y, point_width, point_height, rotation;
 } KikiFrameView;
 
 typedef struct KikiShortcut {
@@ -37,8 +40,14 @@ typedef struct KikiShortcut {
 } KikiShortcut;
 
 typedef struct KikiSelection {
-    int32_t left, top, right, bottom;
+    double left, top, right, bottom;
 } KikiSelection;
+
+// Position in Quartz points, pixel scale on each axis, and exported pixel dimensions.
+typedef struct KikiRenderLayout {
+    double x, y, sx, sy;
+    uint32_t width, height;
+} KikiRenderLayout;
 
 enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
 enum { KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5 };
@@ -66,11 +75,14 @@ KikiStatus kiki_engine_set_shortcut(KikiEngine *engine, KikiShortcut shortcut,
     KikiHotkeyCallback on_hotkey);
 KikiStatus kiki_engine_begin_capture(KikiEngine *engine, uint64_t *session);
 KikiStatus kiki_engine_cancel(KikiEngine *engine, uint64_t session);
-KikiStatus kiki_engine_take_frame(KikiEngine *engine, uint64_t session, const KikiFrame **frame);
+KikiStatus kiki_engine_take_desktop(KikiEngine *engine, uint64_t session, const KikiDesktop **desktop);
+size_t kiki_desktop_count(const KikiDesktop *desktop);
+KikiStatus kiki_desktop_frame(const KikiDesktop *desktop, size_t index, const KikiFrame **frame);
+void kiki_desktop_release(const KikiDesktop *desktop);
 KikiStatus kiki_frame_view(const KikiFrame *frame, KikiFrameView *view);
 void kiki_frame_release(const KikiFrame *frame);
 
-// Logical points use the attached display's upper-left corner as the origin.
+// Logical points use Quartz's top-left main-display origin; other displays may be negative.
 KikiStatus kiki_engine_attach_display(KikiEngine *engine, uint64_t session, uint32_t display_id,
     double width, double height);
 KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y,
@@ -79,10 +91,10 @@ KikiStatus kiki_engine_selection(KikiEngine *engine, uint64_t session, KikiSelec
 KikiStatus kiki_engine_hover(KikiEngine *engine, uint64_t session, double x, double y,
     KikiSelection *target);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
-KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action);
+KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action, uint32_t display_id);
 // Query count with arrows == NULL and capacity == 0. Non-null output must have capacity arrows.
 KikiStatus kiki_engine_arrows(KikiEngine *engine, uint64_t session, KikiArrow *arrows,
-    size_t capacity, size_t *count, uint32_t *flags);
+    size_t capacity, size_t *count, uint32_t *flags, KikiRenderLayout *layout);
 
 // Export takes an immutable snapshot. Encoding and disk writing can run off the main thread.
 KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, KikiExport **export_job);
@@ -98,6 +110,7 @@ KikiStatus kiki_png_publish(const KikiPng *png);
 KikiStatus kiki_engine_begin_fixture(KikiEngine *engine, const uint8_t *label,
     size_t label_length, uint64_t *session);
 KikiStatus kiki_engine_begin_editor_fixture(KikiEngine *engine, uint64_t *session);
+KikiStatus kiki_engine_begin_mixed_fixture(KikiEngine *engine, uint8_t with_gap, uint64_t *session);
 #endif
 
 #endif

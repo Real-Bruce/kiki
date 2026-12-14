@@ -56,6 +56,8 @@ final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
     @Published private(set) var arrows: [KikiArrow] = []
+    @Published private(set) var layout = KikiRenderLayout()
+    @Published private(set) var controlDisplay: UInt32
     @Published private(set) var flags = 0
     @Published private(set) var outputMessage: String?
     @Published private(set) var busy = false {
@@ -63,20 +65,19 @@ final class CaptureEditorModel: ObservableObject {
     }
     let engine: RustEngineClient
     let session: UInt64
-    let frame: CaptureFrame
-    let screenSize: CGSize
+    let frames: [CaptureFrame]
+    private var hoverDisplay: UInt32?
     var moveSelection = false
     var chooseSavePath: (() async -> String?)?
     var onClose: (() -> Void)?
     var onBusyChange: ((Bool) -> Void)?
     private var outputTask: Task<Void, Never>?
 
-    init(engine: RustEngineClient, session: UInt64, frame: CaptureFrame, screenSize: CGSize) throws {
+    init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32) {
         self.engine = engine
         self.session = session
-        self.frame = frame
-        self.screenSize = screenSize
-        try engine.attachDisplay(session: session, id: frame.displayID, size: screenSize)
+        self.frames = frames
+        controlDisplay = initialDisplay
     }
 
     func drag(_ phase: Int, point: CGPoint) {
@@ -88,17 +89,32 @@ final class CaptureEditorModel: ObservableObject {
             }
             try engine.drag(session: session, phase: phase, point: point, moveSelection: moveSelection)
             try refresh()
-            if phase == KIKI_DRAG_END { hover(at: point) }
+            if phase == KIKI_DRAG_END {
+                if let selection {
+                    let underPointer = frames.first { $0.bounds.contains(point) && $0.bounds.intersects(selection) }
+                    let intersecting = frames.first { $0.bounds.intersects(selection) }
+                    if let host = underPointer ?? intersecting { controlDisplay = host.displayID }
+                } else if let display = frames.first(where: { $0.bounds.contains(point) }) {
+                    hover(at: point, display: display.displayID)
+                }
+            }
         } catch {
             _ = cancelGesture()
             outputMessage = "操作未完成，请重试。"
         }
     }
 
-    func hover(at point: CGPoint?) {
-        guard !busy else { return }
-        let target = point.flatMap { try? engine.hoveredWindow(session: session, at: $0) }
-        if target != windowPreview { windowPreview = target }
+    func hover(at point: CGPoint?, display: UInt32) {
+        guard !busy, flags & KIKI_DRAG_ACTIVE == 0, selection == nil else { return }
+        if let point {
+            hoverDisplay = display
+            if controlDisplay != display { controlDisplay = display }
+            let target = try? engine.hoveredWindow(session: session, at: point)
+            if target != windowPreview { windowPreview = target }
+        } else if hoverDisplay == display {
+            windowPreview = nil
+            hoverDisplay = nil
+        }
     }
 
     func cancelGesture() -> Bool {
@@ -109,10 +125,10 @@ final class CaptureEditorModel: ObservableObject {
 
     private func refresh() throws {
         selection = try engine.selection(session: session)
-        (arrows, flags) = try engine.arrows(session: session)
+        (arrows, flags, layout) = try engine.arrows(session: session)
     }
 
-    func perform(_ action: CaptureAction) {
+    func perform(_ action: CaptureAction, display: UInt32? = nil) {
         guard !busy else { return }
         if action == .cancel {
             if !cancelGesture() { onClose?() }
@@ -120,7 +136,8 @@ final class CaptureEditorModel: ObservableObject {
         }
         guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
         if action == .copy || action == .save {
-            if selection != nil { startOutput(action) }
+            if layout.width != 0 { startOutput(action) }
+            else if selection != nil { outputMessage = "选区需要包含屏幕画面。" }
             return
         }
         let command: Int
@@ -133,9 +150,13 @@ final class CaptureEditorModel: ObservableObject {
         default: return
         }
         do {
-            try engine.edit(session: session, action: command)
+            let target = display ?? controlDisplay
+            try engine.edit(session: session, action: command, display: target)
             try refresh()
-            if action == .fullScreen { windowPreview = nil }
+            if action == .fullScreen {
+                windowPreview = nil
+                controlDisplay = target
+            }
         } catch {
             outputMessage = "操作未完成，请重试。"
         }
@@ -172,23 +193,21 @@ final class CaptureEditorModel: ObservableObject {
                 onClose?()
             } catch is CancellationError {
                 return
+            } catch EngineFailure.tooLarge {
+                outputMessage = "选区太大，请缩小后重试。"
             } catch {
                 outputMessage = action == .save ? "保存失败，可重试或选择其他位置。" : "复制失败，请重试。"
             }
         }
     }
 
-    func displayRect(_ rect: CGRect) -> CGRect {
-        let x = screenSize.width / CGFloat(frame.width)
-        let y = screenSize.height / CGFloat(frame.height)
-        return CGRect(x: rect.minX * x, y: rect.minY * y, width: rect.width * x, height: rect.height * y)
-    }
 }
 
 struct CaptureEditor: View {
     @ObservedObject var model: CaptureEditorModel
     @Environment(\.colorScheme) private var colorScheme
     let image: CGImage
+    let frame: CaptureFrame
     let safeArea: CGRect
 
     private var accent: Color {
@@ -201,14 +220,17 @@ struct CaptureEditor: View {
             Image(decorative: image, scale: 1)
                 .resizable()
                 .interpolation(.none)
-                .frame(width: model.screenSize.width, height: model.screenSize.height)
+                .frame(width: frame.bounds.width, height: frame.bounds.height)
                 .accessibilityLabel("冻结的屏幕画面")
             Canvas { context, size in
                 var mask = Path(CGRect(origin: .zero, size: size))
-                let selection = model.selection.map(model.displayRect)
-                let preview = model.windowPreview.map(model.displayRect)
-                if let rect = model.selection { drawArrows(context, in: rect) }
-                if let visible = selection ?? preview { mask.addRect(visible) }
+                let selection = model.selection.map(localRect)
+                let preview = model.windowPreview.map(localRect)
+                if let selection { drawArrows(context, in: selection) }
+                if let visible = selection ?? preview {
+                    let onScreen = visible.intersection(CGRect(origin: .zero, size: size))
+                    if !onScreen.isNull { mask.addRect(onScreen) }
+                }
                 context.fill(mask, with: .color(.black.opacity(0.43)), style: FillStyle(eoFill: true))
                 if let outline = selection ?? preview {
                     context.stroke(Path(outline), with: .color(.white.opacity(0.85)), lineWidth: 2)
@@ -221,13 +243,17 @@ struct CaptureEditor: View {
                     context.fill(grip, with: .color(.white))
                     context.stroke(grip, with: .color(accent), lineWidth: 1)
                 }
-            }.allowsHitTesting(false).accessibilityHidden(true)
-            SelectionPointer(onDrag: model.drag, onHover: model.hover)
-            if let selection = model.selection {
-                let bounds = model.displayRect(selection)
+            }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+            SelectionPointer(
+                onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
+                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) }
+            )
+            if model.controlDisplay == frame.displayID, let selection = model.selection,
+               selection.intersects(frame.bounds) {
+                let bounds = localRect(selection.intersection(frame.bounds))
                 let toolbar = toolbarFrame(around: bounds)
                 let labelY = max(safeArea.minY + 4, bounds.minY - 29)
-                Text("\(Int(selection.width)) × \(Int(selection.height)) px")
+                Text("\(model.layout.width) × \(model.layout.height) px")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.regularMaterial, in: Capsule())
@@ -247,7 +273,7 @@ struct CaptureEditor: View {
                         .position(x: safeArea.midX, y: safeArea.minY + 35)
                         .allowsHitTesting(false)
                 }
-            } else {
+            } else if model.controlDisplay == frame.displayID && model.selection == nil {
                 Text("单击选窗 · 拖动框选 · F 选整屏 · Esc 退出")
                     .font(.callout)
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -299,10 +325,12 @@ struct CaptureEditor: View {
     }
 
     private func drawArrows(_ context: GraphicsContext, in rect: CGRect) {
+        let layout = model.layout
+        guard layout.width > 0 && layout.sx > 0 && layout.sy > 0 else { return }
         var drawing = context
-        drawing.scaleBy(x: model.screenSize.width / CGFloat(model.frame.width),
-                        y: model.screenSize.height / CGFloat(model.frame.height))
         drawing.clip(to: Path(rect))
+        drawing.translateBy(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
+        drawing.scaleBy(x: 1 / layout.sx, y: 1 / layout.sy)
         for arrow in model.arrows {
             let color = Color(red: Double((arrow.rgb >> 16) & 255) / 255,
                               green: Double((arrow.rgb >> 8) & 255) / 255, blue: Double(arrow.rgb & 255) / 255)
@@ -323,6 +351,14 @@ struct CaptureEditor: View {
                 }
             }
         }
+    }
+
+    private func localRect(_ rect: CGRect) -> CGRect {
+        rect.offsetBy(dx: -frame.bounds.minX, dy: -frame.bounds.minY)
+    }
+
+    private func desktopPoint(_ local: CGPoint) -> CGPoint {
+        CGPoint(x: local.x + frame.bounds.minX, y: local.y + frame.bounds.minY)
     }
 
     private func handles(of rect: CGRect) -> [CGPoint] {
@@ -367,18 +403,26 @@ private struct SelectionPointer: NSViewRepresentable {
             super.updateTrackingAreas()
             if let hoverArea { removeTrackingArea(hoverArea) }
             let area = NSTrackingArea(rect: .zero,
-                options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+                options: [.inVisibleRect, .activeAlways, .mouseEnteredAndExited, .mouseMoved],
                 owner: self, userInfo: nil)
             addTrackingArea(area)
             hoverArea = area
         }
 
         override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-        override func mouseMoved(with event: NSEvent) { onHover?(convert(event.locationInWindow, from: nil)) }
+        override func mouseMoved(with event: NSEvent) { onHover?(localPoint(event)) }
         override func mouseExited(with event: NSEvent) { onHover?(nil) }
 
         private func send(_ phase: Int, _ event: NSEvent) {
-            onDrag?(phase, convert(event.locationInWindow, from: nil))
+            if let point = localPoint(event) { onDrag?(phase, point) }
+        }
+
+        private func localPoint(_ event: NSEvent) -> CGPoint? {
+            guard let window else { return nil }
+            if event.window === window { return convert(event.locationInWindow, from: nil) }
+            let screenPoint = event.window?.convertPoint(toScreen: event.locationInWindow)
+                ?? event.locationInWindow
+            return convert(window.convertPoint(fromScreen: screenPoint), from: nil)
         }
     }
 }

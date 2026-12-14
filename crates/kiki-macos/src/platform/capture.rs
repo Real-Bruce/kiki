@@ -1,14 +1,14 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use block2::RcBlock;
 use objc2::AnyThread;
-use objc2::rc::autoreleasepool;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGEvent, CGImage,
-    CGImageAlphaInfo, CGImageByteOrderInfo, CGPreflightScreenCaptureAccess,
-    CGRequestScreenCaptureAccess, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayMirrorsDisplay,
+    CGDisplayRotation, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
+    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
@@ -16,7 +16,9 @@ use objc2_screen_capture_kit::{
 };
 
 use super::windows;
-use crate::engine::{Frame, Job, Status};
+use crate::desktop::{Desktop, Frame, MAX_CAPTURE_BYTES, MAX_OUTPUT_BYTES, union};
+use crate::engine::{Job, Status};
+use crate::window_targets::PointRect;
 
 pub(crate) fn can_capture() -> bool {
     CGPreflightScreenCaptureAccess()
@@ -27,8 +29,6 @@ pub(crate) fn request_permission() -> bool {
 }
 
 pub(crate) fn start(job: &Arc<Job>) -> Result<(), Status> {
-    let event = CGEvent::new(None).ok_or(Status::Failed)?;
-    let pointer = CGEvent::location(Some(&event));
     let job = job.clone();
     let callback = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -38,7 +38,7 @@ pub(crate) fn start(job: &Arc<Job>) -> Result<(), Status> {
                 }
                 // SAFETY: ScreenCaptureKit keeps the returned content alive during this callback.
                 let content = unsafe { content.as_ref() }.ok_or(Status::Failed)?;
-                autoreleasepool(|_| take_screenshot(content, pointer, &job))
+                autoreleasepool(|_| take_screenshots(content, &job))
             }));
             match result {
                 Ok(Ok(())) => {}
@@ -56,81 +56,168 @@ pub(crate) fn start(job: &Arc<Job>) -> Result<(), Status> {
     Ok(())
 }
 
-fn take_screenshot(
-    content: &SCShareableContent,
-    pointer: CGPoint,
-    job: &Arc<Job>,
-) -> Result<(), Status> {
-    // SAFETY: These objects and their arrays remain retained for filter creation. The system
-    // supplies Quartz display IDs, and both the pointer and display bounds use Quartz coordinates.
-    let (filter, display_id, display_bounds) = unsafe {
-        let displays = content.displays();
-        let (display, id, bounds) = displays
-            .to_vec()
-            .into_iter()
-            .find_map(|display| {
-                let id = display.displayID();
-                let bounds = windows::point_rect(CGDisplayBounds(id))?;
-                bounds
-                    .contains(pointer.x, pointer.y)
-                    .then_some((display, id, bounds))
-            })
-            .ok_or(Status::Failed)?;
-        let pid = std::process::id();
-        let own_apps: Vec<_> = content
+struct CaptureDisplay {
+    id: u32,
+    bounds: PointRect,
+    rotation: f64,
+    limit: usize,
+    filter: Retained<SCContentFilter>,
+    configuration: Retained<SCStreamConfiguration>,
+}
+
+#[derive(Default)]
+struct CaptureResults {
+    remaining: usize,
+    frames: Vec<Frame>,
+    error: Option<Status>,
+}
+
+impl CaptureResults {
+    fn finish(&mut self, result: Result<Frame, Status>) -> Option<Result<Vec<Frame>, Status>> {
+        if self.error.is_none() {
+            match result {
+                Ok(frame) => self.frames.push(frame),
+                Err(error) => {
+                    self.frames.clear();
+                    self.error = Some(error);
+                }
+            }
+        }
+        self.remaining -= 1;
+        (self.remaining == 0).then(|| {
+            self.error
+                .map_or_else(|| Ok(std::mem::take(&mut self.frames)), Err)
+        })
+    }
+}
+
+fn take_screenshots(content: &SCShareableContent, job: &Arc<Job>) -> Result<(), Status> {
+    let mut requests = Vec::new();
+    let mut total_bytes = 0_usize;
+    // SAFETY: The content and its arrays remain retained during filter creation. Each fresh
+    // configuration is confined to this callback until submitted to ScreenCaptureKit.
+    unsafe {
+        let own_apps = content
             .applications()
             .to_vec()
             .into_iter()
-            .filter(|app| u32::try_from(app.processID()) == Ok(pid))
-            .collect();
-        let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-            SCContentFilter::alloc(),
-            &display,
-            &NSArray::from_retained_slice(&own_apps),
-            &NSArray::new(),
-        );
-        (filter, id, bounds)
-    };
-    // SAFETY: The filter is fresh and confined to this callback. All accessors are available on 14+.
-    let (rect, scale) = unsafe { (filter.contentRect(), f64::from(filter.pointPixelScale())) };
-    let width = pixel_extent(rect.size.width, scale)?;
-    let height = pixel_extent(rect.size.height, scale)?;
-    bitmap_layout(width, height)?;
+            .filter(|app| u32::try_from(app.processID()) == Ok(std::process::id()))
+            .collect::<Vec<_>>();
+        let excluded = NSArray::from_retained_slice(&own_apps);
+        let excepted = NSArray::new();
 
-    let job = job.clone();
+        for display in content.displays().to_vec() {
+            let id = display.displayID();
+            if CGDisplayMirrorsDisplay(id) != 0 {
+                continue;
+            }
+            if requests.len() == 16 {
+                return Err(Status::TooLarge);
+            }
+            let bounds = windows::point_rect(CGDisplayBounds(id)).ok_or(Status::Stale)?;
+            let rotation = CGDisplayRotation(id);
+            let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &excluded,
+                &excepted,
+            );
+            let rect = filter.contentRect();
+            let scale = f64::from(filter.pointPixelScale());
+            let width = pixel_extent(rect.size.width, scale)?;
+            let height = pixel_extent(rect.size.height, scale)?;
+            let (_, limit) = bitmap_layout(width, height)?;
+            total_bytes = total_bytes
+                .checked_add(limit)
+                .filter(|total| *total <= MAX_CAPTURE_BYTES)
+                .ok_or(Status::TooLarge)?;
+            let configuration = SCStreamConfiguration::new();
+            configuration.setWidth(width as usize);
+            configuration.setHeight(height as usize);
+            configuration.setShowsCursor(false);
+            configuration.setColorSpaceName(kCGColorSpaceSRGB);
+            requests.push(CaptureDisplay {
+                id,
+                bounds,
+                rotation,
+                limit,
+                filter,
+                configuration,
+            });
+        }
+    }
+    let bounds = union(requests.iter().map(|request| request.bounds)).ok_or(Status::Failed)?;
+    let results = Arc::new(Mutex::new(CaptureResults {
+        remaining: requests.len(),
+        ..Default::default()
+    }));
+    for request in requests {
+        capture_display(request, bounds, job.clone(), results.clone());
+    }
+    Ok(())
+}
+
+fn capture_display(
+    request: CaptureDisplay,
+    desktop_bounds: PointRect,
+    job: Arc<Job>,
+    results: Arc<Mutex<CaptureResults>>,
+) {
+    let CaptureDisplay {
+        id,
+        bounds,
+        rotation,
+        limit,
+        filter,
+        configuration,
+    } = request;
     let callback = RcBlock::new(move |image: *mut CGImage, error: *mut NSError| {
         let result = catch_unwind(AssertUnwindSafe(|| {
-            if job.is_cancelled() || !error.is_null() {
-                return Err(capture_error());
-            }
-            // SAFETY: The callback receives a borrowed image valid until it returns.
-            let image = unsafe { image.as_ref() }.ok_or(Status::Failed)?;
-            if windows::point_rect(CGDisplayBounds(display_id)) != Some(display_bounds) {
+            if job.is_cancelled() {
                 return Err(Status::Stale);
             }
-            let targets = windows::snapshot(display_bounds);
-            let mut frame = copy_bgra(image, display_id)?;
-            frame.windows = Some(targets);
+            if !error.is_null() {
+                return Err(capture_error());
+            }
+            // SAFETY: The result is borrowed and kept live by ScreenCaptureKit for this callback.
+            let image = unsafe { image.as_ref() }.ok_or(Status::Failed)?;
+            let mut frame = copy_bgra(image, id, limit)?;
+            frame.bounds = bounds;
+            frame.rotation = rotation;
             Ok(frame)
         }))
         .unwrap_or(Err(Status::Failed));
-        job.complete(result);
+        let completed = results
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .finish(result);
+        if let Some(completed) = completed {
+            let desktop = catch_unwind(AssertUnwindSafe(|| {
+                let mut frames = completed?;
+                if job.is_cancelled()
+                    || frames.iter().any(|frame| {
+                        windows::point_rect(CGDisplayBounds(frame.display_id)) != Some(frame.bounds)
+                            || CGDisplayRotation(frame.display_id) != frame.rotation
+                    })
+                {
+                    return Err(Status::Stale);
+                }
+                frames.sort_unstable_by_key(|frame| frame.display_id);
+                Desktop::new(frames, Some(windows::snapshot(desktop_bounds)))
+            }))
+            .unwrap_or(Err(Status::Failed));
+            job.complete(desktop);
+        }
     });
-    // SAFETY: The content filter and configuration are local until handed to this asynchronous
-    // API, which retains what it needs. Width and height are checked before allocating.
+    // SAFETY: ScreenCaptureKit retains the filter and configuration and copies the block for
+    // its one-shot completion. The block captures only thread-safe Rust state.
     unsafe {
-        let config = SCStreamConfiguration::new();
-        config.setWidth(width as usize);
-        config.setHeight(height as usize);
-        config.setShowsCursor(false);
-        config.setColorSpaceName(kCGColorSpaceSRGB);
         SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
             &filter,
-            &config,
+            &configuration,
             Some(&callback),
         );
     }
-    Ok(())
 }
 
 fn capture_error() -> Status {
@@ -154,16 +241,22 @@ fn bitmap_layout(width: u32, height: u32) -> Result<(u32, usize), Status> {
     let length = (stride as usize)
         .checked_mul(height as usize)
         .ok_or(Status::Invalid)?;
-    if length == 0 || length > 256 * 1024 * 1024 {
+    if length == 0 {
         return Err(Status::Invalid);
+    }
+    if length > MAX_OUTPUT_BYTES {
+        return Err(Status::TooLarge);
     }
     Ok((stride, length))
 }
 
-fn copy_bgra(image: &CGImage, display_id: u32) -> Result<Frame, Status> {
+fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, Status> {
     let width = u32::try_from(CGImage::width(Some(image))).map_err(|_| Status::Invalid)?;
     let height = u32::try_from(CGImage::height(Some(image))).map_err(|_| Status::Invalid)?;
     let (stride, length) = bitmap_layout(width, height)?;
+    if length > limit {
+        return Err(Status::Stale);
+    }
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(length)
@@ -202,6 +295,30 @@ mod tests {
     use objc2_core_graphics::CGBitmapContextCreateImage;
 
     #[test]
+    fn partial_desktop_waits_for_every_callback_and_releases_frames_on_failure() {
+        let frame = || Frame::new(vec![0; 4], 1, 1, 4, 55).unwrap();
+        let mut results = CaptureResults {
+            remaining: 3,
+            ..Default::default()
+        };
+        assert!(results.finish(Ok(frame())).is_none());
+        assert_eq!(results.frames.len(), 1);
+        assert!(results.finish(Err(Status::Stale)).is_none());
+        assert!(results.frames.is_empty());
+        assert!(matches!(
+            results.finish(Ok(frame())),
+            Some(Err(Status::Stale))
+        ));
+
+        let mut success = CaptureResults {
+            remaining: 2,
+            ..Default::default()
+        };
+        assert!(success.finish(Ok(frame())).is_none());
+        assert_eq!(success.finish(Ok(frame())).unwrap().unwrap().len(), 2);
+    }
+
+    #[test]
     fn capture_dimensions_use_backing_scale_and_checked_budget() {
         assert_eq!(pixel_extent(524.0, 2.0).unwrap(), 1048);
         assert_eq!(pixel_extent(184.0, 2.0).unwrap(), 368);
@@ -238,7 +355,7 @@ mod tests {
             CGRect::new(CGPoint::new(0.0, 1.0), CGSize::new(1.0, 1.0)),
         );
         let image = CGBitmapContextCreateImage(Some(&context)).unwrap();
-        let frame = copy_bgra(&image, 42).unwrap();
+        let frame = copy_bgra(&image, 42, 8).unwrap();
         assert_eq!(frame.bytes, [0, 0, 255, 255, 255, 0, 0, 255]);
     }
 }

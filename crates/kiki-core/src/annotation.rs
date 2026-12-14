@@ -182,7 +182,7 @@ impl Object {
         };
         Some(text_rotation_handle(bounds, angle, scale))
     }
-    fn hit(&self, p: PixelPoint, tolerance: f64) -> bool {
+    pub fn hit(&self, p: PixelPoint, tolerance: f64) -> bool {
         let t = tolerance + f64::from(self.style.width) / 2.;
         match &self.shape {
             Shape::Mosaic { bounds, .. } => contains(*bounds, p),
