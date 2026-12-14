@@ -8,7 +8,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 **M2.3 矩形与画笔已交付 `M2.3-1482f39-5`，等待 [U2-3 亲测](validation/macos/README.md#u2)**。M2.2 已通过用户 U2-2 验收。下一项为 [M2.4 中文文字](MACOS_DEVELOPMENT_PLAN.md#m2)。
 
-**试用包录屏授权**　用户反馈每次换版需重新授权。M2.2 与 M2.3 的临时签名分别绑定不同的程序哈希。交付脚本已支持按本机配置固定签名证书，未配置时仍用临时签名。本机待创建 Apple Development 身份，随后用连续两版核对签名规则和授权复用。[配置与检查](validation/macos/signing.md)
+**试用包录屏授权**　已固定本机 Apple Development 证书。构建脚本直接按指纹调用系统签名并核验签名结果，省去枚举钥匙串身份的步骤。M2.2 副本试签通过，待核对新版与跨版本授权。[配置与检查](validation/macos/signing.md)
 
 | 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
 | --- | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
-本机为 arm64、macOS 27.0.1、Swift 6.4、SDK 27.0。Command Line Tools 可独立编译 SwiftUI，`xcodebuild -version` 返回 1。固定版 Rust 安装在仓库忽略的构建目录。
+本机为 arm64、macOS 27.0.1，默认工具链为 Command Line Tools。完整 Xcode 27.2 已安装，可在构建进程设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 使用 Swift 6.4.2 和 SDK 27.2。固定版 Rust 安装在仓库忽略的构建目录。
 
 初稿 `e6c63ef` 与修订 `e2891ef` 记录了[界面评审](design/macos/README.md)和[技术方案](MACOS_PLAN.md)。离线浅深色稿已核对，后续按阶段记录真实界面和编辑操作的用户验收。
 

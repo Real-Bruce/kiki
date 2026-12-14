@@ -26,11 +26,6 @@ if [[ -e "$identity_file" || -L "$identity_file" ]]; then
         printf '本机签名配置应只含一行 40 位证书 SHA-1 指纹。\n' >&2
         exit 2
     fi
-    if ! security find-identity -v -p codesigning | awk -v id="$identity" \
-        'toupper($2) == toupper(id) { found=1 } END { exit !found }'; then
-        printf '钥匙串中找不到指定的有效代码签名身份，请检查开发证书及其私钥。\n' >&2
-        exit 1
-    fi
 fi
 
 mkdir -p "$artifacts" "$root/dist/macos"
