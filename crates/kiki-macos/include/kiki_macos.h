@@ -6,6 +6,8 @@
 
 typedef struct KikiEngine KikiEngine;
 typedef struct KikiFrame KikiFrame;
+typedef struct KikiExport KikiExport;
+typedef struct KikiPng KikiPng;
 
 typedef int32_t KikiStatus;
 enum {
@@ -39,6 +41,15 @@ typedef struct KikiSelection {
 } KikiSelection;
 
 enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
+enum { KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4 };
+enum { KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4 };
+
+typedef struct KikiVertex { double x, y; } KikiVertex;
+typedef struct KikiArrow {
+    KikiVertex start, tip, stem, left, right;
+    double width;
+    uint32_t rgb, selected;
+} KikiArrow;
 
 typedef void (*KikiHotkeyCallback)(void);
 
@@ -62,14 +73,29 @@ void kiki_frame_release(const KikiFrame *frame);
 // Logical points use the attached display's upper-left corner as the origin.
 KikiStatus kiki_engine_attach_display(KikiEngine *engine, uint64_t session, uint32_t display_id,
     double width, double height);
-KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y);
+KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y,
+    uint8_t move_selection);
 KikiStatus kiki_engine_selection(KikiEngine *engine, uint64_t session, KikiSelection *selection);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
+KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action);
+// Query count with arrows == NULL and capacity == 0. Non-null output must have capacity arrows.
+KikiStatus kiki_engine_arrows(KikiEngine *engine, uint64_t session, KikiArrow *arrows,
+    size_t capacity, size_t *count, uint32_t *flags);
+
+// Export takes an immutable snapshot. Encoding and disk writing can run off the main thread.
+KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, KikiExport **export_job);
+KikiStatus kiki_export_encode(const KikiExport *export_job, KikiPng **png);
+void kiki_export_release(KikiExport *export_job);
+void kiki_png_release(KikiPng *png);
+KikiStatus kiki_png_save(const KikiPng *png, const uint8_t *path, size_t length);
+// Pasteboard publication runs on the main thread.
+KikiStatus kiki_png_publish(const KikiPng *png);
 
 // Debug builds only. The byte slice is borrowed for the duration of the call.
 #ifdef KIKI_DEBUG
 KikiStatus kiki_engine_begin_fixture(KikiEngine *engine, const uint8_t *label,
     size_t label_length, uint64_t *session);
+KikiStatus kiki_engine_begin_editor_fixture(KikiEngine *engine, uint64_t *session);
 #endif
 
 #endif

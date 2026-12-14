@@ -17,7 +17,7 @@ if ! command -v cargo >/dev/null && [[ -x "$artifacts/toolchain/cargo/bin/cargo"
     export PATH="$CARGO_HOME/bin:$PATH"
 fi
 
-frameworks=(Carbon CoreFoundation CoreGraphics Foundation ScreenCaptureKit)
+frameworks=(AppKit Carbon CoreFoundation CoreGraphics Foundation ImageIO ScreenCaptureKit)
 cd "$root"
 
 build_rust() {

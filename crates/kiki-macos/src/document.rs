@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use kiki_core::{
+    annotation::{Editor, Shape, Tool, arrow_head},
     geometry::PixelRect,
-    selection::{PixelPoint, Selection},
+    selection::{PixelPoint, Selection, contains},
 };
 
 use crate::engine::{Frame, Status};
@@ -55,6 +56,36 @@ pub(crate) struct Document {
     pub(crate) frame: Arc<Frame>,
     map: Option<DisplayMap>,
     selection: Selection,
+    editor: Editor,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Vertex {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl From<PixelPoint> for Vertex {
+    fn from(point: PixelPoint) -> Self {
+        Self {
+            x: f64::from(point.x),
+            y: f64::from(point.y),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Arrow {
+    pub start: Vertex,
+    pub tip: Vertex,
+    pub stem: Vertex,
+    pub left: Vertex,
+    pub right: Vertex,
+    pub width: f64,
+    pub rgb: u32,
+    pub selected: u32,
 }
 
 impl Document {
@@ -69,6 +100,7 @@ impl Document {
             frame,
             map: None,
             selection: Selection::new(bounds),
+            editor: Editor::default(),
         })
     }
 
@@ -91,12 +123,38 @@ impl Document {
         Ok(())
     }
 
-    pub(crate) fn drag(&mut self, phase: u32, x: f64, y: f64) -> Result<(), Status> {
+    pub(crate) fn drag(
+        &mut self,
+        phase: u32,
+        x: f64,
+        y: f64,
+        move_selection: bool,
+    ) -> Result<(), Status> {
         let map = self.map.ok_or(Status::Invalid)?;
         let point = map.point(x, y)?;
         match phase {
-            1 => self.selection.begin(point, map.hit_radius()),
+            1 => {
+                let radius = map.hit_radius();
+                if !move_selection
+                    && self.editor.tool == Tool::Arrow
+                    && self.selection.resize_at(point, radius).is_none()
+                    && self
+                        .selection
+                        .rect
+                        .is_some_and(|rect| contains(rect, point))
+                {
+                    let hit = self.editor.hit_at(point, radius, map.x_scale as f32, true);
+                    self.editor
+                        .begin_at(point, hit)
+                        .map_err(|_| Status::Failed)?;
+                } else {
+                    self.editor.selected = None;
+                    self.selection.begin(point, radius);
+                }
+            }
+            2 if self.editor.active() => self.editor.update(point),
             2 => self.selection.update(point),
+            3 if self.editor.active() => self.editor.finish(point),
             3 => {
                 self.selection.update(point);
                 // Preserve a valid 1 px drag even below the shared window-click threshold.
@@ -112,7 +170,68 @@ impl Document {
     }
 
     pub(crate) fn cancel_gesture(&mut self) -> bool {
-        self.selection.cancel_drag()
+        self.editor.cancel() || self.selection.cancel_drag()
+    }
+
+    pub(crate) fn command(&mut self, action: u32) -> Result<(), Status> {
+        if self.selection.active() || self.editor.active() {
+            return Err(Status::Busy);
+        }
+        match action {
+            1 => {
+                self.editor.tool = if self.editor.tool == Tool::Arrow {
+                    Tool::Select
+                } else {
+                    Tool::Arrow
+                };
+                self.editor.selected = None;
+            }
+            2 => self.editor.undo(),
+            3 => self.editor.redo(),
+            4 => self.editor.delete(),
+            _ => return Err(Status::Invalid),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn edit_flags(&self) -> u32 {
+        u32::from(self.editor.tool == Tool::Arrow)
+            | (u32::from(self.editor.can_undo()) << 1)
+            | (u32::from(self.editor.active() || self.selection.active()) << 2)
+    }
+
+    pub(crate) fn arrows(&self) -> impl Iterator<Item = Arrow> + '_ {
+        self.editor
+            .objects()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, object)| {
+                let Shape::Arrow(a, b) = object.shape else {
+                    return None;
+                };
+                if a == b {
+                    return None;
+                }
+                let [left, right] = arrow_head(a, b, object.style.width).map(Vertex::from);
+                let tip = Vertex::from(b);
+                let stem = Vertex {
+                    x: (tip.x * 2.0 + left.x + right.x) / 4.0,
+                    y: (tip.y * 2.0 + left.y + right.y) / 4.0,
+                };
+                let [r, g, b] = object.style.color;
+                Some(Arrow {
+                    start: a.into(),
+                    tip,
+                    stem,
+                    left,
+                    right,
+                    width: f64::from(object.style.width),
+                    rgb: u32::from_be_bytes([0, r, g, b]),
+                    selected: u32::from(
+                        self.editor.selected == Some(index) && self.editor.tool == Tool::Arrow,
+                    ),
+                })
+            })
     }
 }
 
@@ -127,16 +246,16 @@ mod tests {
         assert_eq!(doc.configure(99, 800.0, 300.0), Err(Status::Invalid));
         assert_eq!(doc.configure(42, f64::NAN, 300.0), Err(Status::Invalid));
         doc.configure(42, 800.0, 300.0).unwrap();
-        doc.drag(1, 600.0, 250.0).unwrap();
-        doc.drag(3, 76.0, 66.0).unwrap();
+        doc.drag(1, 600.0, 250.0, false).unwrap();
+        doc.drag(3, 76.0, 66.0, false).unwrap();
         let selection = doc.selection().unwrap();
         assert_eq!(selection.size(), Some((1048, 368)));
-        doc.drag(1, 600.0, 140.0).unwrap();
-        doc.drag(2, 1200.0, 140.0).unwrap();
+        doc.drag(1, 600.0, 140.0, false).unwrap();
+        doc.drag(2, 1200.0, 140.0, false).unwrap();
         assert_eq!(doc.selection().unwrap().right, 1600);
         assert!(doc.cancel_gesture());
         assert_eq!(doc.selection(), Some(selection));
-        assert_eq!(doc.drag(2, f64::INFINITY, 1.0), Err(Status::Invalid));
+        assert_eq!(doc.drag(2, f64::INFINITY, 1.0, false), Err(Status::Invalid));
     }
 
     #[test]
@@ -144,8 +263,8 @@ mod tests {
         let frame = Frame::new(vec![0; 400], 10, 10, 40, 42).unwrap();
         let mut doc = Document::new(Arc::new(frame)).unwrap();
         doc.configure(42, 10.0, 10.0).unwrap();
-        doc.drag(1, 9.0, 9.0).unwrap();
-        doc.drag(3, 10.0, 10.0).unwrap();
+        doc.drag(1, 9.0, 9.0, false).unwrap();
+        doc.drag(3, 10.0, 10.0, false).unwrap();
         assert_eq!(doc.selection().unwrap().size(), Some((1, 1)));
     }
 }

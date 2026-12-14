@@ -9,7 +9,7 @@ SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../crates/kiki-macos/include"
 KIKI_RUST_PROFILE = release
 KIKI_RUST_PROFILE[config=Debug] = debug
 KIKI_RUST_LIB_DIR = $(SRCROOT)/../artifacts/macos/rust/aarch64-apple-darwin/$(KIKI_RUST_PROFILE)
-OTHER_LDFLAGS = $(inherited) "$(KIKI_RUST_LIB_DIR)/libkiki_macos.a" -framework Carbon -framework CoreFoundation -framework CoreGraphics -framework Foundation -framework ScreenCaptureKit
+OTHER_LDFLAGS = $(inherited) "$(KIKI_RUST_LIB_DIR)/libkiki_macos.a" -framework AppKit -framework Carbon -framework CoreFoundation -framework CoreGraphics -framework Foundation -framework ImageIO -framework ScreenCaptureKit
 SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug] = $(inherited) DEBUG
 OTHER_SWIFT_FLAGS[config=Debug] = $(inherited) -Xcc -DKIKI_DEBUG
 CODE_SIGN_STYLE = Manual

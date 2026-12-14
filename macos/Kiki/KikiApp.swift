@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct KikiApp: App {
@@ -39,6 +40,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     let state = CaptureState(engine: try? RustEngineClient())
     private var settingsWindow: NSWindow?
     private var captureWindow: NSWindow?
+    private var editor: CaptureEditorModel?
+    private var isOutputRunning = false
     private var captureTask: Task<Void, Never>?
     private var previousApp: NSRunningApplication?
 
@@ -90,7 +93,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     }
 
     func startCapture() {
-        guard captureTask == nil, captureWindow == nil else { return }
+        guard captureTask == nil, captureWindow == nil, !isOutputRunning else { return }
         let focused = NSWorkspace.shared.frontmostApplication
         previousApp = focused?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : focused
         captureTask = Task { @MainActor [weak self] in
@@ -139,10 +142,28 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         overlay.isReleasedWhenClosed = false
         overlay.isOpaque = true
         overlay.backgroundColor = .black
-        overlay.onCancel = { [weak self] in
-            if !model.cancelGesture() { self?.dismissCapture() }
+        overlay.onAction = model.perform
+        overlay.onSpace = { [weak model] active in model?.moveSelection = active }
+        model.onBusyChange = { [weak self] in self?.isOutputRunning = $0 }
+        model.onClose = { [weak self, weak overlay] in
+            guard let self, let overlay, captureWindow === overlay else { return }
+            dismissCapture()
+        }
+        model.chooseSavePath = { [weak overlay] in
+            guard let overlay else { return nil }
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.png]
+            panel.canCreateDirectories = true
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd_HHmmss"
+            panel.nameFieldStringValue = "kiki_\(formatter.string(from: Date())).png"
+            let response = await panel.beginSheetModal(for: overlay)
+            guard response == .OK else { return nil }
+            return panel.url?.path
         }
         overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image, safeArea: safe))
+        editor = model
         captureWindow = overlay
         NSApp.activate()
         overlay.makeKeyAndOrderFront(nil)
@@ -154,8 +175,13 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
 
     private func dismissCapture(restoreFocus: Bool = true) {
         captureTask?.cancel()
+        editor?.invalidate()
+        editor = nil
         state.cancel()
         let wasVisible = captureWindow != nil
+        if let captureWindow, let sheet = captureWindow.attachedSheet {
+            captureWindow.endSheet(sheet, returnCode: .cancel)
+        }
         captureWindow?.close()
         captureWindow = nil
         if restoreFocus, wasVisible, NSApp.isActive, let previousApp {
@@ -167,16 +193,35 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
 }
 
 private final class FreezeWindow: NSWindow {
-    var onCancel: (() -> Void)?
+    var onAction: ((CaptureAction) -> Void)?
+    var onSpace: ((Bool) -> Void)?
     override var canBecomeKey: Bool { true }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
+        else { return super.performKeyEquivalent(with: event) }
+        if !event.isARepeat { onAction?(action) }
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
-            onCancel?()
+        if event.keyCode == 49 {
+            onSpace?(true)
+        } else if let action = CaptureAction.keyboardAction(event) {
+            if !event.isARepeat { onAction?(action) }
         } else {
             super.keyDown(with: event)
         }
     }
 
-    override func cancelOperation(_ sender: Any?) { onCancel?() }
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 { onSpace?(false) } else { super.keyUp(with: event) }
+    }
+
+    override func resignKey() {
+        onSpace?(false)
+        super.resignKey()
+    }
+
+    override func cancelOperation(_ sender: Any?) { onAction?(.cancel) }
 }

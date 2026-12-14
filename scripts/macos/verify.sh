@@ -31,11 +31,18 @@ else
     link_flags=()
     for framework in "${frameworks[@]}"; do link_flags+=(-Xlinker -framework -Xlinker "$framework"); done
     testing_plugins="$(xcode-select -p)/usr/lib/swift/host/plugins/testing"
+    # Include the linked Rust archive in SwiftPM's incremental build arguments.
+    archive="$CARGO_TARGET_DIR/$target/debug/libkiki_macos.a"
+    archive_hash=missing
+    if [[ -f "$archive" ]]; then
+        archive_hash="$(shasum -a 256 "$archive" | awk '{print substr($1, 1, 16)}')"
+    fi
     run 'Swift 无宿主及混合测试（Command Line Tools）' xcrun swift test --package-path "$root/macos" \
         --scratch-path "$artifacts/SwiftPM" --cache-path "$artifacts/SwiftPM/cache" \
         --config-path "$artifacts/SwiftPM/config" --security-path "$artifacts/SwiftPM/security" \
         --triple arm64-apple-macosx14.0 --disable-xctest \
         -Xswiftc -plugin-path -Xswiftc "$testing_plugins" \
+        -Xswiftc "-DKIKI_RUST_ARCHIVE_$archive_hash" \
         -Xswiftc -I -Xswiftc "$header_dir" -Xcc -DKIKI_DEBUG \
         -Xlinker "-L$CARGO_TARGET_DIR/$target/debug" -Xlinker -lkiki_macos "${link_flags[@]}"
 fi

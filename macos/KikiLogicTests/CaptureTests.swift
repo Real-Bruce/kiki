@@ -1,4 +1,6 @@
 import CoreGraphics
+import Foundation
+import ImageIO
 import KikiRust
 import Testing
 #if SWIFT_PACKAGE
@@ -74,6 +76,76 @@ struct CaptureTests {
         state.changeShortcut(candidate, handler: {})
         #expect(state.shortcut == candidate)
         #expect(state.shortcutError == nil)
+    }
+
+    @Test func cropsPaddedFrameAndWritesCleanPNGWithRetry() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture()
+        let optionalFrame = try engine.takeFrame(session: session)
+        let frame = try #require(optionalFrame)
+        #expect(frame.rowBytes == 264)
+        try engine.attachDisplay(session: session, id: frame.displayID, size: CGSize(width: 64, height: 48))
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: CGPoint(x: 10, y: 8))
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: CGPoint(x: 60, y: 44))
+        try engine.edit(session: session, action: KIKI_ARROW)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: CGPoint(x: 24, y: 25))
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: CGPoint(x: 47, y: 25))
+        let selection = CGRect(x: 10, y: 8, width: 50, height: 36)
+        #expect(try engine.selection(session: session) == selection)
+        #expect(try engine.arrows(session: session).0.count == 1)
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try engine.arrows(session: session).0.isEmpty)
+        try engine.edit(session: session, action: KIKI_REDO)
+        let png = try engine.export(session: session).encode()
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let existing = folder.appendingPathComponent("已有.png")
+        try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: false)
+        let marker = existing.appendingPathComponent("保留.txt")
+        let original = Data([9, 8, 7])
+        try original.write(to: marker)
+        #expect(throws: EngineFailure.failed) { try png.save(to: existing.path) }
+        #expect(try Data(contentsOf: marker) == original)
+        #expect(try engine.selection(session: session) == selection)
+        #expect(try engine.arrows(session: session).0.count == 1)
+
+        let first = folder.appendingPathComponent("选区.png")
+        try png.save(to: first.path)
+        let data = try Data(contentsOf: first)
+        #expect(data.prefix(8) == Data([137, 80, 78, 71, 13, 10, 26, 10]))
+        let image = try decode(data)
+        #expect(image.width == 50 && image.height == 36)
+        #expect(try rgba(image, x: 2, y: 6) == [100, 14, 12, 255])
+        #expect(try rgba(image, x: 19, y: 17) == [255, 59, 64, 255])
+
+        // Toggle the tool off to hide the two selected endpoint handles before taking a new snapshot.
+        try engine.edit(session: session, action: KIKI_ARROW)
+        let second = folder.appendingPathComponent("无手柄.png")
+        try engine.export(session: session).encode().save(to: second.path)
+        let withoutHandles = try decode(Data(contentsOf: second))
+        #expect(image.dataProvider?.data.map { $0 as Data } == withoutHandles.dataProvider?.data.map { $0 as Data })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() ==
+                ["已有.png", "无手柄.png", "选区.png"].sorted())
+    }
+
+    private func decode(_ data: Data) throws -> CGImage {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private func rgba(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+        let sample = try #require(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        var bytes: [UInt8] = [0, 0, 0, 0]
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try #require(CGContext(data: buffer.baseAddress, width: 1, height: 1,
+                bitsPerComponent: 8, bytesPerRow: 4, space: sRGB,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return bytes
     }
 }
 

@@ -88,7 +88,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 1, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 2, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -135,8 +135,9 @@ final class RustEngineClient: EngineClient {
         try EngineFailure.check(kiki_engine_attach_display(handle, session, id, size.width, size.height))
     }
 
-    func drag(session: UInt64, phase: Int, point: CGPoint) throws {
-        try EngineFailure.check(kiki_engine_drag(handle, session, UInt32(phase), point.x, point.y))
+    func drag(session: UInt64, phase: Int, point: CGPoint, moveSelection: Bool = false) throws {
+        try EngineFailure.check(kiki_engine_drag(handle, session, UInt32(phase), point.x, point.y,
+                                                moveSelection ? 1 : 0))
     }
 
     func selection(session: UInt64) throws -> CGRect? {
@@ -152,7 +153,39 @@ final class RustEngineClient: EngineClient {
         return kiki_engine_cancel_gesture(handle, session, &changed) == KIKI_OK && changed != 0
     }
 
+    func edit(session: UInt64, action: Int) throws {
+        try EngineFailure.check(kiki_engine_edit(handle, session, UInt32(action)))
+    }
+
+    func arrows(session: UInt64) throws -> ([KikiArrow], Int) {
+        var count = 0
+        var flags: UInt32 = 0
+        try EngineFailure.check(kiki_engine_arrows(handle, session, nil, 0, &count, &flags))
+        guard (0...1024).contains(count) else { throw EngineFailure.invalid }
+        var arrows = [KikiArrow](repeating: KikiArrow(), count: count)
+        if count > 0 {
+            try arrows.withUnsafeMutableBufferPointer { buffer in
+                try EngineFailure.check(kiki_engine_arrows(handle, session, buffer.baseAddress,
+                                                           buffer.count, &count, &flags))
+            }
+        }
+        return (arrows, Int(flags))
+    }
+
+    func export(session: UInt64) throws -> CaptureExport {
+        var snapshot: OpaquePointer?
+        try EngineFailure.check(kiki_engine_export(handle, session, &snapshot))
+        guard let snapshot else { throw EngineFailure.failed }
+        return CaptureExport(owning: snapshot)
+    }
+
     #if DEBUG
+    func beginEditorFixture() throws -> UInt64 {
+        var session: UInt64 = 0
+        try EngineFailure.check(kiki_engine_begin_editor_fixture(handle, &session))
+        return session
+    }
+
     func beginFixture(label: String) throws -> UInt64 {
         var session: UInt64 = 0
         let bytes = Array(label.utf8)
@@ -163,4 +196,32 @@ final class RustEngineClient: EngineClient {
         return session
     }
     #endif
+}
+
+// Rust snapshots and encoded buffers are immutable and own their data across worker calls.
+final class CaptureExport: @unchecked Sendable {
+    private let handle: OpaquePointer
+    init(owning handle: OpaquePointer) { self.handle = handle }
+    deinit { kiki_export_release(handle) }
+
+    func encode() throws -> CapturePNG {
+        var png: OpaquePointer?
+        try EngineFailure.check(kiki_export_encode(handle, &png))
+        guard let png else { throw EngineFailure.failed }
+        return CapturePNG(owning: png)
+    }
+}
+
+final class CapturePNG: @unchecked Sendable {
+    private let handle: OpaquePointer
+    init(owning handle: OpaquePointer) { self.handle = handle }
+    deinit { kiki_png_release(handle) }
+
+    func save(to path: String) throws {
+        let bytes = Array(path.utf8)
+        let status = bytes.withUnsafeBufferPointer { kiki_png_save(handle, $0.baseAddress, $0.count) }
+        try EngineFailure.check(status)
+    }
+
+    @MainActor func publish() throws { try EngineFailure.check(kiki_png_publish(handle)) }
 }

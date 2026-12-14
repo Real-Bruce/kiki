@@ -51,7 +51,7 @@ dependencies="$(xcrun otool -L "$binary")"
 printf '%s\n' "$dependencies"
 printf '%s\n' "$dependencies" | awk 'NR > 1 && $1 !~ /^\/(System\/Library\/|usr\/lib\/)/ { invalid=1 } END { exit invalid }'
 symbols="$(xcrun nm -gUj "$binary")"
-printf '%s\n' "$symbols" | awk '/kiki_engine_begin_fixture/ { invalid=1 } END { exit invalid }'
+printf '%s\n' "$symbols" | awk '/kiki_engine_begin_.*fixture/ { invalid=1 } END { exit invalid }'
 find "$app/Contents" -type f | sort
 shasum -a 256 "$binary"
 git rev-parse HEAD
