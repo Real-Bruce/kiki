@@ -14,17 +14,17 @@ use objc2::{
 use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage,
-    CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
+    CGImageAlphaInfo, CGImageByteOrderInfo, CGLineCap, CGLineJoin, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSData, NSString};
 
+use crate::annotations::{Annotation, Annotations, Kind, Vertex};
 use crate::desktop::Plan;
-use crate::document::Arrow;
 use crate::engine::Status;
 
 pub(crate) struct Export {
     pub(crate) plan: Plan,
-    pub(crate) arrows: Vec<Arrow>,
+    pub(crate) annotations: Annotations,
 }
 
 pub(crate) struct Png(pub(crate) Vec<u8>);
@@ -78,8 +78,10 @@ impl Export {
             );
         }
         CGContext::clip(ctx);
-        for arrow in &self.arrows {
-            draw_arrow(&context, arrow);
+        for annotation in &self.annotations.items {
+            let vertices =
+                &self.annotations.vertices[annotation.first..annotation.first + annotation.count];
+            draw_annotation(&context, annotation, vertices);
         }
         let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)?;
         let data = CFMutableData::new(None, 0).ok_or(Status::Failed)?;
@@ -113,21 +115,54 @@ impl Export {
     }
 }
 
-fn draw_arrow(context: &CGContext, arrow: &Arrow) {
+fn draw_annotation(context: &CGContext, annotation: &Annotation, vertices: &[Vertex]) {
     let ctx = Some(context);
-    let [_, r, g, b] = arrow.rgb.to_be_bytes();
+    let [_, r, g, b] = annotation.rgb.to_be_bytes();
     let [r, g, b] = [r, g, b].map(|value| f64::from(value) / 255.0);
     CGContext::set_rgb_stroke_color(ctx, r, g, b, 1.0);
-    CGContext::set_line_width(ctx, arrow.width);
-    CGContext::move_to_point(ctx, arrow.start.x, arrow.start.y);
-    CGContext::add_line_to_point(ctx, arrow.stem.x, arrow.stem.y);
-    CGContext::stroke_path(ctx);
     CGContext::set_rgb_fill_color(ctx, r, g, b, 1.0);
-    CGContext::move_to_point(ctx, arrow.tip.x, arrow.tip.y);
-    CGContext::add_line_to_point(ctx, arrow.left.x, arrow.left.y);
-    CGContext::add_line_to_point(ctx, arrow.right.x, arrow.right.y);
-    CGContext::close_path(ctx);
-    CGContext::fill_path(ctx);
+    CGContext::set_line_width(ctx, annotation.width);
+    CGContext::begin_path(ctx);
+    let start = |point: &Vertex| CGContext::move_to_point(ctx, point.x, point.y);
+    let line = |point: &Vertex| CGContext::add_line_to_point(ctx, point.x, point.y);
+    match (annotation.kind, vertices) {
+        (Kind::Arrow, [tail, tip, stem, left, right]) => {
+            CGContext::set_line_cap(ctx, CGLineCap::Butt);
+            start(tail);
+            line(stem);
+            CGContext::stroke_path(ctx);
+            start(tip);
+            line(left);
+            line(right);
+            CGContext::close_path(ctx);
+            CGContext::fill_path(ctx);
+        }
+        (Kind::Rectangle, [tl, _, tr, _, br, _, bl, _]) => {
+            CGContext::set_line_join(ctx, CGLineJoin::Miter);
+            start(tl);
+            [tr, br, bl].into_iter().for_each(line);
+            CGContext::close_path(ctx);
+            CGContext::stroke_path(ctx);
+        }
+        (Kind::Pen, [point]) => {
+            let radius = annotation.width / 2.0;
+            CGContext::fill_ellipse_in_rect(
+                ctx,
+                CGRect::new(
+                    CGPoint::new(point.x - radius, point.y - radius),
+                    CGSize::new(annotation.width, annotation.width),
+                ),
+            );
+        }
+        (Kind::Pen, [first, rest @ ..]) => {
+            CGContext::set_line_cap(ctx, CGLineCap::Round);
+            CGContext::set_line_join(ctx, CGLineJoin::Round);
+            start(first);
+            rest.iter().for_each(line);
+            CGContext::stroke_path(ctx);
+        }
+        _ => {}
+    }
 }
 
 #[link(name = "AppKit", kind = "framework")]

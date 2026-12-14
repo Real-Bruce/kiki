@@ -24,6 +24,35 @@ enum EngineFailure: Error, Equatable {
     }
 }
 
+final class CaptureAnnotations {
+    private let handle: OpaquePointer
+    private let view: KikiAnnotationsView
+    let items: [KikiAnnotation]
+
+    init(owning handle: OpaquePointer, view: KikiAnnotationsView) {
+        self.handle = handle
+        self.view = view
+        items = Array(UnsafeBufferPointer(start: view.items, count: view.count))
+    }
+
+    deinit { kiki_annotations_release(handle) }
+
+    var layout: KikiRenderLayout { view.layout }
+    var flags: Int { Int(view.flags) }
+    var width: Int { Int(view.width) }
+    var rgb: UInt32 { view.rgb }
+
+    func withVertices<T>(of item: KikiAnnotation, _ body: (UnsafeBufferPointer<KikiVertex>) -> T) -> T {
+        withExtendedLifetime(self) {
+            guard item.first >= 0, item.count > 0, item.count <= view.vertex_count,
+                  item.first <= view.vertex_count - item.count, let vertices = view.vertices else {
+                return body(UnsafeBufferPointer(start: nil, count: 0))
+            }
+            return body(UnsafeBufferPointer(start: vertices.advanced(by: item.first), count: item.count))
+        }
+    }
+}
+
 final class CaptureFrame {
     let width: Int
     let height: Int
@@ -93,7 +122,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 4, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 5, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -174,20 +203,20 @@ final class RustEngineClient: EngineClient {
         try EngineFailure.check(kiki_engine_edit(handle, session, UInt32(action), display))
     }
 
-    func arrows(session: UInt64) throws -> ([KikiArrow], Int, KikiRenderLayout) {
-        var count = 0
-        var flags: UInt32 = 0
-        var layout = KikiRenderLayout()
-        try EngineFailure.check(kiki_engine_arrows(handle, session, nil, 0, &count, &flags, &layout))
-        guard (0...1024).contains(count) else { throw EngineFailure.invalid }
-        var arrows = [KikiArrow](repeating: KikiArrow(), count: count)
-        if count > 0 {
-            try arrows.withUnsafeMutableBufferPointer { buffer in
-                try EngineFailure.check(kiki_engine_arrows(handle, session, buffer.baseAddress,
-                                                           buffer.count, &count, &flags, &layout))
-            }
-        }
-        return (arrows, Int(flags), layout)
+    func strokeWidth(session: UInt64, width: UInt8) throws {
+        try EngineFailure.check(kiki_engine_stroke_width(handle, session, width))
+    }
+
+    func strokeColor(session: UInt64, rgb: UInt32) throws {
+        try EngineFailure.check(kiki_engine_stroke_color(handle, session, rgb))
+    }
+
+    func annotations(session: UInt64) throws -> CaptureAnnotations {
+        var snapshot: OpaquePointer?
+        var view = KikiAnnotationsView()
+        try EngineFailure.check(kiki_engine_annotations(handle, session, &snapshot, &view))
+        guard let snapshot else { throw EngineFailure.failed }
+        return CaptureAnnotations(owning: snapshot, view: view)
     }
 
     func export(session: UInt64) throws -> CaptureExport {

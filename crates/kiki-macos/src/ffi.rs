@@ -1,5 +1,5 @@
+use crate::annotations::{Annotation, Annotations, Vertex, rgb};
 use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
-use crate::document::Arrow;
 use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
@@ -33,6 +33,18 @@ struct SelectionView {
     top: f64,
     right: f64,
     bottom: f64,
+}
+
+#[repr(C)]
+struct AnnotationsView {
+    items: *const Annotation,
+    vertices: *const Vertex,
+    count: usize,
+    vertex_count: usize,
+    layout: RenderLayout,
+    flags: u32,
+    rgb: u32,
+    width: u8,
 }
 
 impl From<PixelRect> for SelectionView {
@@ -76,8 +88,8 @@ unsafe extern "C" fn kiki_engine_export(
             return Err(Status::Busy);
         }
         let plan = document.plan().ok_or(Status::Invalid)?;
-        let arrows = document.arrows(plan.layout).collect();
-        let snapshot = Export { plan, arrows };
+        let annotations = document.annotations(plan.layout)?;
+        let snapshot = Export { plan, annotations };
         // SAFETY: The output pointer is still valid and the caller takes ownership of the snapshot.
         unsafe { output.write(Box::into_raw(Box::new(snapshot))) };
         Ok(())
@@ -146,7 +158,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    4
+    5
 }
 
 #[unsafe(no_mangle)]
@@ -389,48 +401,83 @@ unsafe extern "C" fn kiki_engine_edit(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_engine_arrows(
+unsafe extern "C" fn kiki_engine_stroke_width(
     engine: *mut Engine,
     session: u64,
-    arrows: *mut Arrow,
-    capacity: usize,
-    count: *mut usize,
-    flags: *mut u32,
-    layout: *mut RenderLayout,
+    width: u8,
 ) -> Status {
     ffi_status(|| {
-        if count.is_null()
-            || flags.is_null()
-            || layout.is_null()
-            || (arrows.is_null() && capacity != 0)
-        {
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.stroke_width(width)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_stroke_color(
+    engine: *mut Engine,
+    session: u64,
+    rgb: u32,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let [reserved, r, g, b] = rgb.to_be_bytes();
+        if reserved != 0 {
             return Err(Status::Invalid);
         }
-        // SAFETY: The caller grants exclusive access to the main-thread engine and writable
-        // storage for the two output fields and any provided arrow buffer.
-        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.stroke_color([r, g, b])
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_annotations(
+    engine: *mut Engine,
+    session: u64,
+    output: *mut *const Annotations,
+    view: *mut AnnotationsView,
+) -> Status {
+    ffi_status(|| {
+        if output.is_null() || view.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller grants exclusive main-thread access and writable output storage.
+        let engine = unsafe {
+            output.write(ptr::null());
+            engine.as_mut()
+        }
+        .ok_or(Status::Invalid)?;
         let document = engine.document(session)?;
-        let projection = document
+        let layout = document
             .plan()
             .map_or_else(RenderLayout::default, |plan| plan.layout);
-        let length = document.arrows(projection).count();
-        // SAFETY: Both metadata pointers have been checked and accept their respective types.
+        let snapshot = Box::new(document.annotations(layout)?);
+        let style = document.stroke_style();
+        // SAFETY: The checked output buffers are writable. The two arrays remain owned by the
+        // snapshot until the caller releases it; the engine and document are not borrowed.
         unsafe {
-            count.write(length);
-            flags.write(document.edit_flags());
-            layout.write(projection);
-        }
-        if !arrows.is_null() {
-            if capacity < length {
-                return Err(Status::Invalid);
-            }
-            for (index, arrow) in document.arrows(projection).enumerate() {
-                // SAFETY: The provided capacity covers every written element; the layout is C-compatible.
-                unsafe { arrows.add(index).write(arrow) };
-            }
+            view.write(AnnotationsView {
+                items: snapshot.items.as_ptr(),
+                vertices: snapshot.vertices.as_ptr(),
+                count: snapshot.items.len(),
+                vertex_count: snapshot.vertices.len(),
+                layout,
+                flags: document.edit_flags(),
+                rgb: rgb(style.color),
+                width: style.width as u8,
+            });
+            output.write(Box::into_raw(snapshot));
         }
         Ok(())
     })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_annotations_release(snapshot: *const Annotations) {
+    if !snapshot.is_null() {
+        // SAFETY: The caller returns the snapshot allocation exactly once, after all view access.
+        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(snapshot.cast_mut()) }));
+    }
 }
 
 #[unsafe(no_mangle)]

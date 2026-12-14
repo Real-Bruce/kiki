@@ -92,9 +92,9 @@ struct CaptureTests {
         try engine.drag(session: session, phase: KIKI_DRAG_END, point: CGPoint(x: 47, y: 25))
         let selection = CGRect(x: 10, y: 8, width: 50, height: 36)
         #expect(try engine.selection(session: session) == selection)
-        #expect(try engine.arrows(session: session).0.count == 1)
+        #expect(try engine.annotations(session: session).items.count == 1)
         try engine.edit(session: session, action: KIKI_UNDO)
-        #expect(try engine.arrows(session: session).0.isEmpty)
+        #expect(try engine.annotations(session: session).items.isEmpty)
         try engine.edit(session: session, action: KIKI_REDO)
         let png = try engine.export(session: session).encode()
 
@@ -109,7 +109,7 @@ struct CaptureTests {
         #expect(throws: EngineFailure.failed) { try png.save(to: existing.path) }
         #expect(try Data(contentsOf: marker) == original)
         #expect(try engine.selection(session: session) == selection)
-        #expect(try engine.arrows(session: session).0.count == 1)
+        #expect(try engine.annotations(session: session).items.count == 1)
 
         let first = folder.appendingPathComponent("选区.png")
         try png.save(to: first.path)
@@ -187,7 +187,7 @@ struct CaptureTests {
             try engine.drag(session: session, phase: KIKI_DRAG_END, point: end)
         }
         try drag(from: CGPoint(x: -100, y: 0), to: CGPoint(x: 100, y: 100))
-        let extent = try engine.arrows(session: session).2
+        let extent = try engine.annotations(session: session).layout
         #expect(extent.width == 400 && extent.height == 200)
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -202,19 +202,19 @@ struct CaptureTests {
 
         try engine.edit(session: session, action: KIKI_ARROW)
         try drag(from: CGPoint(x: -30, y: 50), to: CGPoint(x: 30, y: 50))
-        let initial = try engine.arrows(session: session).0
-        let original = try #require(initial.first)
-        #expect(original.start.x == 140 && original.tip.x == 260)
+        let initial = try engine.annotations(session: session)
+        let original = try vertices(initial, index: 0)
+        #expect(original[0].x == 140 && original[1].x == 260)
         try drag(from: CGPoint(x: 100, y: 50), to: CGPoint(x: 0, y: 50))
-        let clipped = try engine.arrows(session: session)
-        #expect(clipped.2.width == 100 && clipped.2.height == 100)
-        #expect(clipped.0.first?.start.x == 70)
+        let clipped = try engine.annotations(session: session)
+        #expect(clipped.layout.width == 100 && clipped.layout.height == 100)
+        #expect(try vertices(clipped, index: 0)[0].x == 70)
         try drag(from: CGPoint(x: 0, y: 50), to: CGPoint(x: 100, y: 50))
-        let restored = try engine.arrows(session: session).0
-        #expect(restored.first?.start.x == original.start.x && restored.first?.tip.x == original.tip.x)
+        let restored = try engine.annotations(session: session)
+        #expect(try vertices(restored, index: 0) == original)
 
         try engine.edit(session: session, action: KIKI_FULL_SCREEN, display: 42)
-        let full = try engine.arrows(session: session).2
+        let full = try engine.annotations(session: session).layout
         #expect(full.width == 200 && full.height == 200)
     }
 
@@ -239,6 +239,145 @@ struct CaptureTests {
         #expect(try rgba(image, x: 200, y: 100) == [0, 0, 0, 0])
         #expect(try rgba(image, x: 239, y: 100) == [0, 0, 0, 0])
         #expect(try rgba(image, x: 240, y: 100) == [255, 59, 64, 255])
+    }
+
+    @Test func nestedRectanglesHitFrontmostOutlineAndKeepHandlesOverOtherTools() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -95, y: 5), to: CGPoint(x: 95, y: 95))
+        try engine.edit(session: session, action: KIKI_RECTANGLE)
+        try drag(engine, session, from: CGPoint(x: -80, y: 15), to: CGPoint(x: 80, y: 85))
+        try drag(engine, session, from: CGPoint(x: -50, y: 28), to: CGPoint(x: 50, y: 72))
+        try drag(engine, session, from: CGPoint(x: -30, y: 40), to: CGPoint(x: 63, y: 76))
+        let original = try engine.annotations(session: session)
+        #expect(original.items.map(\.kind) == Array(repeating: UInt32(KIKI_SHAPE_RECTANGLE), count: 3))
+        #expect(original.items.map(\.count) == [8, 8, 8])
+
+        try engine.edit(session: session, action: KIKI_PEN)
+        try drag(engine, session, from: CGPoint(x: -70, y: 40), to: CGPoint(x: 72, y: 40))
+        try engine.edit(session: session, action: KIKI_RECTANGLE)
+        let intersection = CGPoint(x: 50, y: 40)
+        try drag(engine, session, from: intersection, to: CGPoint(x: 54, y: 44))
+        let moved = try engine.annotations(session: session)
+        let before = try vertices(original, index: 2)
+        #expect(try vertices(moved, index: 1) == vertices(original, index: 1))
+        #expect(try vertices(moved, index: 2) == before.map { CGPoint(x: $0.x + 8, y: $0.y + 8) })
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try vertices(engine.annotations(session: session), index: 2) == before)
+
+        let corner = CGPoint(x: 63, y: 40)
+        let newCorner = CGPoint(x: 71, y: 36)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: corner)
+        try engine.drag(session: session, phase: KIKI_DRAG_UPDATE, point: newCorner)
+        #expect(try vertices(engine.annotations(session: session), index: 2)[2] == CGPoint(x: 332, y: 62))
+        #expect(engine.cancelGesture(session: session))
+        #expect(try vertices(engine.annotations(session: session), index: 2) == before)
+        try drag(engine, session, from: corner, to: newCorner)
+        let resized = try engine.annotations(session: session)
+        #expect(try vertices(resized, index: 2)[6] == before[6])
+        #expect(try vertices(resized, index: 3) == vertices(moved, index: 3))
+
+        try drag(engine, session, from: CGPoint(x: 95, y: 50), to: CGPoint(x: 0, y: 50))
+        #expect(try engine.annotations(session: session).layout.width == 95)
+        try drag(engine, session, from: CGPoint(x: 0, y: 50), to: CGPoint(x: 95, y: 50))
+        #expect(try vertices(engine.annotations(session: session), index: 2) == vertices(resized, index: 2))
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: CGPoint(x: -35, y: 40), moveSelection: true)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: CGPoint(x: -32, y: 42), moveSelection: true)
+        #expect(try engine.selection(session: session) == CGRect(x: -92, y: 7, width: 190, height: 90))
+        #expect(try engine.annotations(session: session).items.count == 4)
+    }
+
+    @Test func penWidthDuringGestureMovesAndUndoesAsOneStroke() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 100, y: 100))
+        try engine.edit(session: session, action: KIKI_PEN)
+        let start = CGPoint(x: -60, y: 25)
+        let turn = CGPoint(x: 0, y: 40)
+        let end = CGPoint(x: 60, y: 55)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: start)
+        try engine.drag(session: session, phase: KIKI_DRAG_UPDATE, point: turn)
+        try engine.strokeWidth(session: session, width: 12)
+        #expect(try engine.annotations(session: session).items.first?.width == 12)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: end)
+        let original = try engine.annotations(session: session)
+        let points = try vertices(original, index: 0)
+        #expect(points == [CGPoint(x: 80, y: 50), CGPoint(x: 200, y: 80), CGPoint(x: 320, y: 110)])
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try engine.annotations(session: session).items.isEmpty)
+        try engine.edit(session: session, action: KIKI_REDO)
+        #expect(try engine.annotations(session: session).items.first?.width == 12)
+
+        let movedTurn = CGPoint(x: 6, y: 50)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: turn)
+        try engine.drag(session: session, phase: KIKI_DRAG_UPDATE, point: movedTurn)
+        #expect(engine.cancelGesture(session: session))
+        #expect(try vertices(engine.annotations(session: session), index: 0) == points)
+        try drag(engine, session, from: turn, to: movedTurn)
+        let shifted = points.map { CGPoint(x: $0.x + 12, y: $0.y + 20) }
+        #expect(try vertices(engine.annotations(session: session), index: 0) == shifted)
+        try engine.strokeWidth(session: session, width: 16)
+        try engine.strokeWidth(session: session, width: 20)
+        try engine.strokeWidth(session: session, width: 0)
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try engine.annotations(session: session).items.first?.width == 12)
+        #expect(try vertices(engine.annotations(session: session), index: 0) == shifted)
+        try engine.edit(session: session, action: KIKI_DELETE)
+        #expect(try engine.annotations(session: session).items.isEmpty)
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try vertices(engine.annotations(session: session), index: 0) == shifted)
+
+        engine.close()
+        #expect(try vertices(original, index: 0) == points)
+    }
+
+    @Test func rectanglePenAndDotCompositeInOrderWithoutFillingTheDisplayGap() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture(withGap: true)
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 120, y: 100))
+        try engine.edit(session: session, action: KIKI_RECTANGLE)
+        try drag(engine, session, from: CGPoint(x: -75, y: 20), to: CGPoint(x: 85, y: 80))
+        try engine.edit(session: session, action: KIKI_PEN)
+        try engine.strokeColor(session: session, rgb: 0x007AFF)
+        try engine.strokeWidth(session: session, width: 9)
+        try drag(engine, session, from: CGPoint(x: -60, y: 20), to: CGPoint(x: 65, y: 20))
+        try engine.edit(session: session, action: KIKI_PEN)
+        try engine.edit(session: session, action: KIKI_PEN)
+        try engine.strokeColor(session: session, rgb: 0x34C759)
+        let dot = CGPoint(x: 60, y: 60)
+        try drag(engine, session, from: dot, to: dot)
+        let annotations = try engine.annotations(session: session)
+        #expect(annotations.items.map(\.rgb) == [0xFF3B40, 0x007AFF, 0x34C759])
+        #expect(annotations.items.map(\.count) == [8, 2, 1])
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("矩形和笔画.png")
+        try engine.export(session: session).encode().save(to: file.path)
+        let image = try decode(Data(contentsOf: file))
+        #expect(image.width == 440 && image.height == 200)
+        #expect(try rgba(image, x: 55, y: 40) == [255, 59, 64, 255])
+        #expect(try rgba(image, x: 199, y: 40) == [0, 122, 255, 255])
+        #expect(try rgba(image, x: 220, y: 40) == [0, 0, 0, 0])
+        #expect(try rgba(image, x: 240, y: 40) == [0, 122, 255, 255])
+        #expect(try rgba(image, x: 320, y: 120) == [52, 199, 89, 255])
+        #expect(try rgba(image, x: 326, y: 120) == [180, 40, 10, 255])
+        #expect(try rgba(image, x: 335, y: 115) == [180, 40, 10, 255])
+    }
+
+    private func drag(_ engine: RustEngineClient, _ session: UInt64, from start: CGPoint, to end: CGPoint) throws {
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: start)
+        try engine.drag(session: session, phase: KIKI_DRAG_UPDATE, point: end)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: end)
+    }
+
+    private func vertices(_ snapshot: CaptureAnnotations, index: Int) throws -> [CGPoint] {
+        try #require(snapshot.items.indices.contains(index))
+        return snapshot.withVertices(of: snapshot.items[index]) { $0.map { CGPoint(x: $0.x, y: $0.y) } }
     }
 
     private func decode(_ data: Data) throws -> CGImage {

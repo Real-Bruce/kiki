@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use kiki_core::{
-    annotation::{Editor, Object, ObjectHit, Shape, Tool, arrow_head},
+    annotation::{Editor, Object, ObjectHit, Shape, Style, Tool},
+    config::{MAX_STROKE_WIDTH, MIN_STROKE_WIDTH},
     geometry::PixelRect,
     selection::{PixelPoint, Selection, contains},
 };
 
+use crate::annotations::{Annotations, project_rect};
 use crate::desktop::{Desktop, Plan, RenderLayout, UNITS_PER_POINT, desktop_point, desktop_rect};
 use crate::engine::Status;
 
@@ -14,35 +16,7 @@ pub(crate) struct Document {
     selection: Selection,
     editor: Editor,
     click_target: Option<(PixelPoint, PixelRect)>,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Vertex {
-    pub x: f64,
-    pub y: f64,
-}
-
-impl From<PixelPoint> for Vertex {
-    fn from(point: PixelPoint) -> Self {
-        Self {
-            x: f64::from(point.x),
-            y: f64::from(point.y),
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Arrow {
-    pub start: Vertex,
-    pub tip: Vertex,
-    pub stem: Vertex,
-    pub left: Vertex,
-    pub right: Vertex,
-    pub width: f64,
-    pub rgb: u32,
-    pub selected: u32,
+    pen_limit: bool,
 }
 
 impl Document {
@@ -53,6 +27,7 @@ impl Document {
             selection: Selection::new(bounds),
             editor: Editor::default(),
             click_target: None,
+            pen_limit: false,
         })
     }
 
@@ -80,16 +55,18 @@ impl Document {
         match phase {
             1 => {
                 self.click_target = None;
+                self.pen_limit = false;
+                self.editor.finish_parameter_adjustment();
                 let radius = (5.0 * UNITS_PER_POINT) as i32;
                 if !move_selection
-                    && self.editor.tool == Tool::Arrow
+                    && self.stroke_tool()
                     && self.selection.resize_at(point, radius).is_none()
                     && self
                         .selection
                         .rect
                         .is_some_and(|rect| contains(rect, point))
                 {
-                    let hit = self.arrow_hit(point);
+                    let hit = self.annotation_hit(point)?;
                     self.editor
                         .begin_at(point, hit)
                         .map_err(|_| Status::Failed)?;
@@ -123,6 +100,7 @@ impl Document {
             }
             _ => return Err(Status::Invalid),
         }
+        self.pen_limit |= self.editor.take_warning().is_some();
         Ok(())
     }
 
@@ -154,50 +132,78 @@ impl Document {
         self.desktop.plan(self.selection.rect?)
     }
 
-    fn arrow_hit(&self, point: PixelPoint) -> Option<ObjectHit> {
-        let layout = self.plan()?.layout;
+    fn annotation_hit(&self, point: PixelPoint) -> Result<Option<ObjectHit>, Status> {
+        let Some(layout) = self.plan().map(|plan| plan.layout) else {
+            return Ok(None);
+        };
         let point = layout.pixel(point);
         let tolerance = 5.0 * layout.sx.max(layout.sy);
         let distance = |endpoint: PixelPoint| {
-            (f64::from(point.x) - f64::from(endpoint.x))
-                .hypot(f64::from(point.y) - f64::from(endpoint.y))
+            ((f64::from(point.x) - f64::from(endpoint.x)) / layout.sx)
+                .hypot((f64::from(point.y) - f64::from(endpoint.y)) / layout.sy)
         };
-        let project = |object: &Object| {
-            let Shape::Arrow(a, b) = object.shape else {
-                return None;
-            };
-            Some((layout.pixel(a), layout.pixel(b)))
+        let nearest_handle = |index, handles: &[PixelPoint]| {
+            handles
+                .iter()
+                .copied()
+                .map(distance)
+                .enumerate()
+                .filter(|(_, distance)| *distance <= 5.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(handle, _)| ObjectHit::Handle(index, handle))
         };
-        let endpoint = |index, a, b| {
-            let (start, end) = (distance(a), distance(b));
-            (start.min(end) <= tolerance)
-                .then_some(ObjectHit::Handle(index, usize::from(end < start)))
+        let handle_at = |index, shape: &Shape| match shape {
+            Shape::Arrow(a, b) => nearest_handle(index, &[layout.pixel(*a), layout.pixel(*b)]),
+            Shape::Rectangle(rect) => {
+                nearest_handle(index, &Selection::handles(project_rect(*rect, layout)))
+            }
+            _ => None,
         };
         let objects = self.editor.objects();
         if let Some(index) = self.editor.selected
-            && let Some((a, b)) = objects.get(index).and_then(project)
-            && let Some(hit) = endpoint(index, a, b)
+            && let Some(object) = objects
+                .get(index)
+                .filter(|o| o.matches_tool(self.editor.tool))
+            && let Some(hit) = handle_at(index, &object.shape)
         {
-            return Some(hit);
+            return Ok(Some(hit));
         }
-        objects
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, object)| {
-                let (a, b) = project(object)?;
-                let projected = Object {
-                    shape: Shape::Arrow(a, b),
-                    style: object.style,
+        for (index, object) in objects.iter().enumerate().rev() {
+            if !object.matches_tool(self.editor.tool) {
+                continue;
+            }
+            let shape = match &object.shape {
+                Shape::Arrow(a, b) => Shape::Arrow(layout.pixel(*a), layout.pixel(*b)),
+                Shape::Rectangle(rect) => Shape::Rectangle(project_rect(*rect, layout)),
+                Shape::Pen(points) => {
+                    let mut pixels = Vec::new();
+                    pixels
+                        .try_reserve_exact(points.len())
+                        .map_err(|_| Status::TooLarge)?;
+                    pixels.extend(points.iter().map(|p| layout.pixel(*p)));
+                    Shape::Pen(pixels)
+                }
+                _ => continue,
+            };
+            let projected = Object {
+                shape,
+                style: object.style,
+            };
+            if projected.hit(point, tolerance) {
+                let handle = if self.editor.tool == Tool::Arrow {
+                    handle_at(index, &object.shape)
+                } else {
+                    None
                 };
-                projected
-                    .hit(point, tolerance)
-                    .then(|| endpoint(index, a, b).unwrap_or(ObjectHit::Move(index)))
-            })
+                return Ok(Some(handle.unwrap_or(ObjectHit::Move(index))));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) fn cancel_gesture(&mut self) -> bool {
         self.click_target = None;
+        self.pen_limit = false;
         self.editor.cancel() || self.selection.cancel_drag()
     }
 
@@ -205,23 +211,61 @@ impl Document {
         if self.selection.active() || self.editor.active() {
             return Err(Status::Busy);
         }
+        self.editor.finish_parameter_adjustment();
         match action {
-            1 => {
-                self.editor.tool = if self.editor.tool == Tool::Arrow {
-                    Tool::Select
-                } else {
-                    Tool::Arrow
-                };
-                self.editor.selected = None;
-            }
+            1 => self.toggle_tool(Tool::Arrow),
             2 => self.editor.undo(),
             3 => self.editor.redo(),
             4 => self.editor.delete(),
             5 => self
                 .selection
                 .fullscreen(desktop_rect(self.desktop.display(display_id)?.bounds)?),
+            6 => self.toggle_tool(Tool::Rectangle),
+            7 => self.toggle_tool(Tool::Pen),
             _ => return Err(Status::Invalid),
         }
+        Ok(())
+    }
+
+    fn toggle_tool(&mut self, tool: Tool) {
+        self.editor.tool = if self.editor.tool == tool {
+            Tool::Select
+        } else {
+            tool
+        };
+        self.editor.selected = None;
+    }
+
+    fn stroke_tool(&self) -> bool {
+        matches!(self.editor.tool, Tool::Arrow | Tool::Rectangle | Tool::Pen)
+    }
+
+    pub(crate) fn stroke_style(&self) -> Style {
+        self.editor.style()
+    }
+
+    pub(crate) fn stroke_width(&mut self, width: u8) -> Result<(), Status> {
+        if width == 0 {
+            self.editor.finish_parameter_adjustment();
+        } else if !self.stroke_tool()
+            || self.selection.active()
+            || !(MIN_STROKE_WIDTH..=MAX_STROKE_WIDTH).contains(&width)
+        {
+            return Err(Status::Invalid);
+        } else {
+            self.editor.set_stroke_width(width);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn stroke_color(&mut self, color: [u8; 3]) -> Result<(), Status> {
+        if self.selection.active() || self.editor.active() {
+            return Err(Status::Busy);
+        }
+        if !self.stroke_tool() {
+            return Err(Status::Invalid);
+        }
+        self.editor.set_stroke_color(color);
         Ok(())
     }
 
@@ -229,41 +273,22 @@ impl Document {
         u32::from(self.editor.tool == Tool::Arrow)
             | (u32::from(self.editor.can_undo()) << 1)
             | (u32::from(self.editor.active() || self.selection.active()) << 2)
+            | (u32::from(self.editor.tool == Tool::Rectangle) << 3)
+            | (u32::from(self.editor.tool == Tool::Pen) << 4)
+            | (u32::from(self.pen_limit) << 5)
+            | (u32::from(self.editor.active()) << 6)
     }
 
-    pub(crate) fn arrows(&self, layout: RenderLayout) -> impl Iterator<Item = Arrow> + '_ {
-        self.editor
-            .objects()
-            .iter()
-            .enumerate()
-            .filter_map(move |(index, object)| {
-                let Shape::Arrow(a, b) = object.shape else {
-                    return None;
-                };
-                let (a, b) = (layout.pixel(a), layout.pixel(b));
-                if a == b || layout.width == 0 {
-                    return None;
-                }
-                let [left, right] = arrow_head(a, b, object.style.width).map(Vertex::from);
-                let tip = Vertex::from(b);
-                let stem = Vertex {
-                    x: (tip.x * 2.0 + left.x + right.x) / 4.0,
-                    y: (tip.y * 2.0 + left.y + right.y) / 4.0,
-                };
-                let [r, g, b] = object.style.color;
-                Some(Arrow {
-                    start: a.into(),
-                    tip,
-                    stem,
-                    left,
-                    right,
-                    width: f64::from(object.style.width),
-                    rgb: u32::from_be_bytes([0, r, g, b]),
-                    selected: u32::from(
-                        self.editor.selected == Some(index) && self.editor.tool == Tool::Arrow,
-                    ),
-                })
-            })
+    pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {
+        let mut annotations = Annotations::default();
+        if layout.width != 0 {
+            for (index, object) in self.editor.objects().iter().enumerate() {
+                let selected =
+                    self.editor.selected == Some(index) && object.matches_tool(self.editor.tool);
+                annotations.push(object, layout, selected)?;
+            }
+        }
+        Ok(annotations)
     }
 }
 

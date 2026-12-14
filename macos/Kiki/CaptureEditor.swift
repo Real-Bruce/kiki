@@ -3,13 +3,24 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case arrow, undo, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, undo, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.arrow, .undo, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .undo, .save, .copy, .cancel]
+
+    var toolFlag: Int {
+        switch self {
+        case .rectangle: return KIKI_RECTANGLE_ACTIVE
+        case .arrow: return KIKI_ARROW_ACTIVE
+        case .pen: return KIKI_PEN_ACTIVE
+        default: return 0
+        }
+    }
 
     var label: String {
         switch self {
+        case .rectangle: return "矩形"
         case .arrow: return "箭头"
+        case .pen: return "画笔"
         case .undo: return "撤销（⌘Z）"
         case .save: return "保存 PNG（⌘S）"
         case .copy: return "复制（回车）"
@@ -22,7 +33,9 @@ enum CaptureAction {
 
     var icon: String {
         switch self {
+        case .rectangle: return "rectangle"
         case .arrow: return "arrow.up.right"
+        case .pen: return "scribble"
         case .undo: return "arrow.uturn.backward"
         case .save: return "square.and.arrow.down"
         case .copy: return "square.on.square"
@@ -55,10 +68,8 @@ enum CaptureAction {
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
-    @Published private(set) var arrows: [KikiArrow] = []
-    @Published private(set) var layout = KikiRenderLayout()
+    @Published private(set) var annotations: CaptureAnnotations?
     @Published private(set) var controlDisplay: UInt32
-    @Published private(set) var flags = 0
     @Published private(set) var outputMessage: String?
     @Published private(set) var busy = false {
         didSet { onBusyChange?(busy) }
@@ -72,6 +83,14 @@ final class CaptureEditorModel: ObservableObject {
     var onClose: (() -> Void)?
     var onBusyChange: ((Bool) -> Void)?
     private var outputTask: Task<Void, Never>?
+    private var widthWheelTask: Task<Void, Never>?
+    private var wheelRemainder = 0.0
+
+    var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
+    var flags: Int { annotations?.flags ?? 0 }
+    var strokeWidth: Int { annotations?.width ?? 3 }
+    var strokeColor: UInt32 { annotations?.rgb ?? 0xFF3B40 }
+    var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
 
     init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32) {
         self.engine = engine
@@ -84,6 +103,7 @@ final class CaptureEditorModel: ObservableObject {
         guard !busy else { return }
         do {
             if phase == KIKI_DRAG_BEGIN {
+                finishWidthAdjustment()
                 outputMessage = nil
                 windowPreview = nil
             }
@@ -125,7 +145,57 @@ final class CaptureEditorModel: ObservableObject {
 
     private func refresh() throws {
         selection = try engine.selection(session: session)
-        (arrows, flags, layout) = try engine.arrows(session: session)
+        annotations = try engine.annotations(session: session)
+    }
+
+    func setStrokeWidth(_ width: Int) {
+        guard !busy, hasStrokeTool, (1...64).contains(width), width != strokeWidth else { return }
+        do {
+            try engine.strokeWidth(session: session, width: UInt8(width))
+            try refresh()
+        } catch {
+            outputMessage = "线宽调整失败，请重试。"
+        }
+    }
+
+    func finishWidthAdjustment() {
+        widthWheelTask?.cancel()
+        widthWheelTask = nil
+        wheelRemainder = 0
+        try? engine.strokeWidth(session: session, width: 0)
+    }
+
+    func setStrokeColor(_ rgb: UInt32) {
+        guard !busy, hasStrokeTool else { return }
+        finishWidthAdjustment()
+        do {
+            try engine.strokeColor(session: session, rgb: rgb)
+            try refresh()
+        } catch {
+            outputMessage = "颜色调整失败，请重试。"
+        }
+    }
+
+    func scrollWidth(_ event: NSEvent, point: CGPoint) {
+        let editing = flags & KIKI_ANNOTATION_DRAG != 0
+        guard !busy, hasStrokeTool, event.momentumPhase.isEmpty,
+              editing || (flags & KIKI_DRAG_ACTIVE == 0 && selection?.contains(point) == true) else { return }
+        let delta = event.scrollingDeltaY
+        guard delta.isFinite, delta != 0 else { return }
+        if event.hasPreciseScrollingDeltas {
+            wheelRemainder += max(-64, min(64, Double(delta) / 8))
+        } else {
+            wheelRemainder += delta > 0 ? 1 : -1
+        }
+        let step = Int(wheelRemainder)
+        wheelRemainder -= Double(step)
+        setStrokeWidth(max(1, min(64, strokeWidth + step)))
+        widthWheelTask?.cancel()
+        widthWheelTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(240)) }
+            catch { return }
+            self?.finishWidthAdjustment()
+        }
     }
 
     func perform(_ action: CaptureAction, display: UInt32? = nil) {
@@ -135,6 +205,7 @@ final class CaptureEditorModel: ObservableObject {
             return
         }
         guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        finishWidthAdjustment()
         if action == .copy || action == .save {
             if layout.width != 0 { startOutput(action) }
             else if selection != nil { outputMessage = "选区需要包含屏幕画面。" }
@@ -142,7 +213,9 @@ final class CaptureEditorModel: ObservableObject {
         }
         let command: Int
         switch action {
+        case .rectangle: command = KIKI_RECTANGLE
         case .arrow: command = KIKI_ARROW
+        case .pen: command = KIKI_PEN
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
@@ -162,7 +235,10 @@ final class CaptureEditorModel: ObservableObject {
         }
     }
 
-    func invalidate() { outputTask?.cancel() }
+    func invalidate() {
+        outputTask?.cancel()
+        widthWheelTask?.cancel()
+    }
 
     private func startOutput(_ action: CaptureAction) {
         busy = true
@@ -210,6 +286,11 @@ struct CaptureEditor: View {
     let frame: CaptureFrame
     let safeArea: CGRect
 
+    private static let palette: [(rgb: UInt32, label: String)] = [
+        (0xFF3B40, "红色"), (0xFF9500, "橙色"), (0xFFCC00, "黄色"), (0x34C759, "绿色"),
+        (0x007AFF, "蓝色"), (0xAF52DE, "紫色"), (0xFFFFFF, "白色"), (0x141414, "黑色"),
+    ]
+
     private var accent: Color {
         colorScheme == .dark ? Color(red: 160 / 255, green: 206 / 255, blue: 187 / 255)
                              : Color(red: 54 / 255, green: 95 / 255, blue: 86 / 255)
@@ -226,7 +307,7 @@ struct CaptureEditor: View {
                 var mask = Path(CGRect(origin: .zero, size: size))
                 let selection = model.selection.map(localRect)
                 let preview = model.windowPreview.map(localRect)
-                if let selection { drawArrows(context, in: selection) }
+                if let selection { drawAnnotations(context, in: selection) }
                 if let visible = selection ?? preview {
                     let onScreen = visible.intersection(CGRect(origin: .zero, size: size))
                     if !onScreen.isNull { mask.addRect(onScreen) }
@@ -246,26 +327,34 @@ struct CaptureEditor: View {
             }.clipped().allowsHitTesting(false).accessibilityHidden(true)
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
-                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) }
+                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) },
+                onScroll: { event, point in model.scrollWidth(event, point: desktopPoint(point)) }
             )
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
                 let bounds = localRect(selection.intersection(frame.bounds))
                 let toolbar = toolbarFrame(around: bounds)
                 let labelY = max(safeArea.minY + 4, bounds.minY - 29)
-                Text("\(model.layout.width) × \(model.layout.height) px")
+                let size = "\(model.layout.width) × \(model.layout.height) px"
+                let drawing = model.flags & KIKI_ANNOTATION_DRAG != 0
+                Text(drawing ? "\(size) · 线宽 \(model.strokeWidth) px" : size)
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.regularMaterial, in: Capsule())
-                    .offset(x: max(safeArea.minX, min(bounds.minX, safeArea.maxX - 128)),
+                    .offset(x: max(safeArea.minX, min(bounds.minX, safeArea.maxX - (drawing ? 195 : 128))),
                             y: (toolbar.minY - 23...toolbar.maxY).contains(labelY)
                                 ? max(safeArea.minY + 4, bounds.minY + 4) : labelY)
                     .allowsHitTesting(false)
                 if model.flags & KIKI_DRAG_ACTIVE == 0 {
-                    toolbarView.frame(width: toolbar.width, height: toolbar.height)
-                        .position(x: toolbar.midX, y: toolbar.midY)
+                    VStack(spacing: 5) {
+                        toolbarView
+                        if model.hasStrokeTool { strokeParameters }
+                    }
+                    .frame(width: toolbar.width, height: toolbar.height)
+                    .position(x: toolbar.midX, y: toolbar.midY)
                 }
-                if let message = model.outputMessage {
+                if let message = model.outputMessage ?? (model.flags & KIKI_PEN_LIMIT != 0
+                    ? "本笔已达到采样上限，可松开后分段绘制。" : nil) {
                     Text(message)
                         .font(.callout)
                         .padding(8)
@@ -287,7 +376,7 @@ struct CaptureEditor: View {
     private var toolbarView: some View {
         HStack(spacing: 2) {
             ForEach(CaptureAction.toolbar, id: \.self) { action in
-                if action == .save || action == .cancel {
+                if action == .undo || action == .save || action == .cancel {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {
@@ -295,7 +384,7 @@ struct CaptureEditor: View {
                         .frame(width: 35, height: 32)
                         .contentShape(Rectangle())
                         .background {
-                            if action == .arrow, model.flags & KIKI_ARROW_ACTIVE != 0 {
+                            if model.flags & action.toolFlag != 0 {
                                 RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.22))
                             }
                         }
@@ -303,6 +392,7 @@ struct CaptureEditor: View {
                 .buttonStyle(.plain)
                 .disabled(model.busy || (action == .undo && model.flags & KIKI_CAN_UNDO == 0))
                 .accessibilityLabel(action.label)
+                .accessibilityAddTraits(model.flags & action.toolFlag != 0 ? .isSelected : [])
                 .help(action.label)
             }
         }
@@ -312,9 +402,51 @@ struct CaptureEditor: View {
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
+    private var strokeParameters: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 2) {
+                ForEach(Self.palette, id: \.rgb) { swatch in
+                    let selected = model.strokeColor == swatch.rgb
+                    Button { model.setStrokeColor(swatch.rgb) } label: {
+                        Circle().fill(Color(rgb: swatch.rgb))
+                            .overlay { Circle().strokeBorder(.primary.opacity(0.28)) }
+                            .frame(width: 12, height: 12)
+                            .padding(2)
+                            .overlay { Circle().strokeBorder(selected ? accent : .clear, lineWidth: 1.5) }
+                            .frame(width: 19, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(swatch.label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .help(swatch.label)
+                }
+            }
+            Divider().frame(height: 15)
+            Slider(value: Binding(get: { Double(model.strokeWidth) }, set: { model.setStrokeWidth(Int($0)) }),
+                   in: 1...64, step: 1, onEditingChanged: { _ in model.finishWidthAdjustment() }) {
+                Text("线宽")
+            }
+            .controlSize(.small)
+            .tint(accent)
+            .font(.caption)
+            .help("线宽。也可在选区内滚动调整。")
+            Text("\(model.strokeWidth) px")
+                .font(.caption.monospacedDigit())
+                .frame(width: 36, alignment: .trailing)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 29)
+        .disabled(model.busy)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+    }
+
     private func toolbarFrame(around rect: CGRect) -> CGRect {
-        let width: CGFloat = 207
-        let height: CGFloat = 42
+        let width = min(safeArea.width, model.hasStrokeTool ? 372 : 292)
+        let height: CGFloat = model.hasStrokeTool ? 76 : 42
         let gap: CGFloat = 10
         let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
         let below = rect.maxY + gap
@@ -324,33 +456,76 @@ struct CaptureEditor: View {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    private func drawArrows(_ context: GraphicsContext, in rect: CGRect) {
-        let layout = model.layout
+    private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect) {
+        guard let annotations = model.annotations else { return }
+        let layout = annotations.layout
         guard layout.width > 0 && layout.sx > 0 && layout.sy > 0 else { return }
         var drawing = context
         drawing.clip(to: Path(rect))
-        drawing.translateBy(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
+        let origin = CGPoint(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
+        drawing.translateBy(x: origin.x, y: origin.y)
         drawing.scaleBy(x: 1 / layout.sx, y: 1 / layout.sy)
-        for arrow in model.arrows {
-            let color = Color(red: Double((arrow.rgb >> 16) & 255) / 255,
-                              green: Double((arrow.rgb >> 8) & 255) / 255, blue: Double(arrow.rgb & 255) / 255)
-            let shaft = Path { path in path.move(to: arrow.start.point); path.addLine(to: arrow.stem.point) }
-            drawing.stroke(shaft, with: .color(color), lineWidth: arrow.width)
-            let head = Path { path in
-                path.move(to: arrow.tip.point)
-                path.addLine(to: arrow.left.point)
-                path.addLine(to: arrow.right.point)
-                path.closeSubpath()
-            }
-            drawing.fill(head, with: .color(color))
-            if arrow.selected != 0 {
-                for point in [arrow.start.point, arrow.tip.point] {
-                    let grip = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
-                    drawing.fill(grip, with: .color(accent))
-                    drawing.stroke(grip, with: .color(.white), lineWidth: 1.5)
+        var grips = context
+        grips.clip(to: Path(rect))
+        var handles: [CGPoint] = []
+        var roundHandles = false
+        for item in annotations.items {
+            let color = Color(rgb: item.rgb)
+            annotations.withVertices(of: item) { points in
+                switch (Int(item.kind), points.count) {
+                case (KIKI_SHAPE_ARROW, 5):
+                    drawing.stroke(annotationPath(points, indices: [0, 2]), with: .color(color), lineWidth: item.width)
+                    drawing.fill(annotationPath(points, indices: [1, 3, 4], closed: true), with: .color(color))
+                    if item.selected != 0 {
+                        handles = [points[0].point, points[1].point]
+                        roundHandles = true
+                    }
+                case (KIKI_SHAPE_RECTANGLE, 8):
+                    drawing.stroke(annotationPath(points, indices: [0, 2, 4, 6], closed: true),
+                                   with: .color(color), lineWidth: item.width)
+                    if item.selected != 0 { handles = points.map(\.point) }
+                case (KIKI_SHAPE_PEN, 1...):
+                    let highlighted = item.selected != 0 && model.flags & KIKI_DRAG_ACTIVE == 0
+                    if points.count == 1 {
+                        let point = points[0].point
+                        if highlighted { drawing.fill(dot(at: point, diameter: item.width + 4), with: .color(accent)) }
+                        drawing.fill(dot(at: point, diameter: item.width), with: .color(color))
+                    } else {
+                        let path = annotationPath(points, indices: points.indices)
+                        if highlighted {
+                            drawing.stroke(path, with: .color(accent),
+                                           style: StrokeStyle(lineWidth: item.width + 4, lineCap: .round, lineJoin: .round))
+                        }
+                        drawing.stroke(path, with: .color(color),
+                                       style: StrokeStyle(lineWidth: item.width, lineCap: .round, lineJoin: .round))
+                    }
+                default: break
                 }
             }
         }
+        for point in handles {
+            let center = CGPoint(x: origin.x + point.x / layout.sx, y: origin.y + point.y / layout.sy)
+            let grip = roundHandles ? dot(at: center, diameter: 7)
+                : Path(roundedRect: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6), cornerRadius: 1)
+            grips.fill(grip, with: .color(accent))
+            grips.stroke(grip, with: .color(.white), lineWidth: 1)
+        }
+    }
+
+    private func annotationPath(_ points: UnsafeBufferPointer<KikiVertex>, indices: some Sequence<Int>,
+                                closed: Bool = false) -> Path {
+        Path { path in
+            var remaining = indices.makeIterator()
+            guard let first = remaining.next() else { return }
+            path.move(to: points[first].point)
+            while let next = remaining.next() { path.addLine(to: points[next].point) }
+            if closed { path.closeSubpath() }
+        }
+    }
+
+    private func dot(at point: CGPoint, diameter: Double) -> Path {
+        Path(ellipseIn: CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2,
+                               width: diameter, height: diameter))
     }
 
     private func localRect(_ rect: CGRect) -> CGRect {
@@ -373,9 +548,17 @@ private extension KikiVertex {
     var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
+private extension Color {
+    init(rgb: UInt32) {
+        self.init(red: Double((rgb >> 16) & 255) / 255,
+                  green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
 private struct SelectionPointer: NSViewRepresentable {
     let onDrag: (Int, CGPoint) -> Void
     let onHover: (CGPoint?) -> Void
+    let onScroll: (NSEvent, CGPoint) -> Void
 
     func makeNSView(context: Context) -> PointerView {
         let view = PointerView()
@@ -386,11 +569,13 @@ private struct SelectionPointer: NSViewRepresentable {
     func updateNSView(_ view: PointerView, context: Context) {
         view.onDrag = onDrag
         view.onHover = onHover
+        view.onScroll = onScroll
     }
 
     final class PointerView: NSView {
         var onDrag: ((Int, CGPoint) -> Void)?
         var onHover: ((CGPoint?) -> Void)?
+        var onScroll: ((NSEvent, CGPoint) -> Void)?
         private var hoverArea: NSTrackingArea?
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -398,6 +583,9 @@ private struct SelectionPointer: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) { send(KIKI_DRAG_BEGIN, event) }
         override func mouseDragged(with event: NSEvent) { send(KIKI_DRAG_UPDATE, event) }
         override func mouseUp(with event: NSEvent) { send(KIKI_DRAG_END, event) }
+        override func scrollWheel(with event: NSEvent) {
+            if let point = localPoint(event) { onScroll?(event, point) }
+        }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()

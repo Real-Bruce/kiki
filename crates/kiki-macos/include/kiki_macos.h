@@ -9,6 +9,7 @@ typedef struct KikiDesktop KikiDesktop;
 typedef struct KikiFrame KikiFrame;
 typedef struct KikiExport KikiExport;
 typedef struct KikiPng KikiPng;
+typedef struct KikiAnnotations KikiAnnotations;
 
 typedef int32_t KikiStatus;
 enum {
@@ -50,15 +51,34 @@ typedef struct KikiRenderLayout {
 } KikiRenderLayout;
 
 enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
-enum { KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5 };
-enum { KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4 };
+enum {
+    KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5,
+    KIKI_RECTANGLE = 6, KIKI_PEN = 7,
+};
+enum {
+    KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4,
+    KIKI_RECTANGLE_ACTIVE = 8, KIKI_PEN_ACTIVE = 16, KIKI_PEN_LIMIT = 32,
+    KIKI_ANNOTATION_DRAG = 64,
+};
 
 typedef struct KikiVertex { double x, y; } KikiVertex;
-typedef struct KikiArrow {
-    KikiVertex start, tip, stem, left, right;
+enum { KIKI_SHAPE_ARROW = 1, KIKI_SHAPE_RECTANGLE = 2, KIKI_SHAPE_PEN = 3 };
+// Arrow vertices are start, tip, stem, left and right. Rectangles use eight clockwise handles
+// from the top-left corner. A one-point pen path renders as a dot.
+typedef struct KikiAnnotation {
+    size_t first, count;
     double width;
-    uint32_t rgb, selected;
-} KikiArrow;
+    uint32_t rgb, kind, selected;
+} KikiAnnotation;
+
+typedef struct KikiAnnotationsView {
+    const KikiAnnotation *items;
+    const KikiVertex *vertices;
+    size_t count, vertex_count;
+    KikiRenderLayout layout;
+    uint32_t flags, rgb;
+    uint8_t width;
+} KikiAnnotationsView;
 
 typedef void (*KikiHotkeyCallback)(void);
 
@@ -92,9 +112,13 @@ KikiStatus kiki_engine_hover(KikiEngine *engine, uint64_t session, double x, dou
     KikiSelection *target);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
 KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action, uint32_t display_id);
-// Query count with arrows == NULL and capacity == 0. Non-null output must have capacity arrows.
-KikiStatus kiki_engine_arrows(KikiEngine *engine, uint64_t session, KikiArrow *arrows,
-    size_t capacity, size_t *count, uint32_t *flags, KikiRenderLayout *layout);
+// Widths are in output pixels. Zero ends the current width adjustment for undo purposes.
+KikiStatus kiki_engine_stroke_width(KikiEngine *engine, uint64_t session, uint8_t width);
+KikiStatus kiki_engine_stroke_color(KikiEngine *engine, uint64_t session, uint32_t rgb);
+// View pointers are valid until the returned immutable snapshot is released.
+KikiStatus kiki_engine_annotations(KikiEngine *engine, uint64_t session,
+    const KikiAnnotations **snapshot, KikiAnnotationsView *view);
+void kiki_annotations_release(const KikiAnnotations *snapshot);
 
 // Export takes an immutable snapshot. Encoding and disk writing can run off the main thread.
 KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, KikiExport **export_job);
