@@ -1,0 +1,4 @@
+module KikiRust {
+    header "kiki_macos.h"
+    export *
+}

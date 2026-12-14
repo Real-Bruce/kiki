@@ -30,7 +30,7 @@
 
 ### 工程组织与编译
 
-建议在同一仓库增量拆分。保留根 Windows 包、二进制名称、Windows 构建默认值和发布脚本。以下为目标目录，尚未创建。
+在同一仓库增量拆分，保留根 Windows 包、二进制名称、Windows 构建默认值和发布脚本。各目录的实际进度见[开发交接](PROGRESS.md#mac-status)。
 
 ```text
 Cargo.toml                 根 Windows 包兼工作区入口
