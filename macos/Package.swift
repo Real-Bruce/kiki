@@ -6,7 +6,7 @@ let package = Package(
     name: "KikiLogic",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "KikiLogic", path: "Kiki", exclude: ["KikiApp.swift", "KikiSettings.swift"],
+        .target(name: "KikiLogic", path: "Kiki", exclude: ["KikiApp.swift", "KikiSettings.swift", "CaptureEditor.swift"],
                 swiftSettings: [.define("DEBUG", .when(configuration: .debug))]),
         .testTarget(name: "KikiLogicTests", dependencies: ["KikiLogic"], path: "KikiLogicTests")
     ],

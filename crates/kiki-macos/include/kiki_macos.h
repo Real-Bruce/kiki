@@ -34,6 +34,12 @@ typedef struct KikiShortcut {
     uint32_t modifiers;
 } KikiShortcut;
 
+typedef struct KikiSelection {
+    int32_t left, top, right, bottom;
+} KikiSelection;
+
+enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
+
 typedef void (*KikiHotkeyCallback)(void);
 
 uint32_t kiki_abi_version(void);
@@ -49,9 +55,16 @@ KikiStatus kiki_engine_set_shortcut(KikiEngine *engine, KikiShortcut shortcut,
     KikiHotkeyCallback on_hotkey);
 KikiStatus kiki_engine_begin_capture(KikiEngine *engine, uint64_t *session);
 KikiStatus kiki_engine_cancel(KikiEngine *engine, uint64_t session);
-KikiStatus kiki_engine_take_frame(KikiEngine *engine, uint64_t session, KikiFrame **frame);
+KikiStatus kiki_engine_take_frame(KikiEngine *engine, uint64_t session, const KikiFrame **frame);
 KikiStatus kiki_frame_view(const KikiFrame *frame, KikiFrameView *view);
-void kiki_frame_release(KikiFrame *frame);
+void kiki_frame_release(const KikiFrame *frame);
+
+// Logical points use the attached display's upper-left corner as the origin.
+KikiStatus kiki_engine_attach_display(KikiEngine *engine, uint64_t session, uint32_t display_id,
+    double width, double height);
+KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y);
+KikiStatus kiki_engine_selection(KikiEngine *engine, uint64_t session, KikiSelection *selection);
+KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
 
 // Debug builds only. The byte slice is borrowed for the duration of the call.
 #ifdef KIKI_DEBUG

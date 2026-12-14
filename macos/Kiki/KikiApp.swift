@@ -105,7 +105,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                 while clock.now < deadline {
                     try Task.checkCancellation()
                     if let frame = try state.takeFrame(for: session) {
-                        try showFrame(frame)
+                        try showFrame(frame, session: session)
                         return
                     }
                     try await Task.sleep(for: .milliseconds(16))
@@ -121,11 +121,16 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func showFrame(_ frame: CaptureFrame) throws {
+    private func showFrame(_ frame: CaptureFrame, session: UInt64) throws {
         guard let screen = NSScreen.screens.first(where: {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
                 == frame.displayID
         }), let image = frame.makeImage() else { throw EngineFailure.failed }
+        let model = try CaptureEditorModel(engine: state.editorClient(for: session), session: session,
+                                           frame: frame, screenSize: screen.frame.size)
+        let visible = screen.visibleFrame
+        let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
+                          width: visible.width, height: visible.height)
         let overlay = FreezeWindow(contentRect: screen.frame, styleMask: [.borderless],
                                    backing: .buffered, defer: false, screen: screen)
         overlay.setFrame(screen.frame, display: false)
@@ -134,23 +139,10 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         overlay.isReleasedWhenClosed = false
         overlay.isOpaque = true
         overlay.backgroundColor = .black
-        overlay.onCancel = { [weak self] in self?.dismissCapture() }
-        overlay.contentView = NSHostingView(rootView: ZStack(alignment: .topLeading) {
-            Image(decorative: image, scale: screen.backingScaleFactor)
-                .resizable()
-                .interpolation(.none)
-                .accessibilityLabel("冻结的屏幕画面")
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(frame.width) × \(frame.height) px").monospacedDigit()
-                Text("按 Esc 退出").foregroundStyle(.secondary)
-            }
-            .font(.callout)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .padding(.top, max(16, screen.frame.maxY - screen.visibleFrame.maxY + 8))
-            .padding(.leading, 16)
-        }.ignoresSafeArea())
+        overlay.onCancel = { [weak self] in
+            if !model.cancelGesture() { self?.dismissCapture() }
+        }
+        overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image, safeArea: safe))
         captureWindow = overlay
         NSApp.activate()
         overlay.makeKeyAndOrderFront(nil)

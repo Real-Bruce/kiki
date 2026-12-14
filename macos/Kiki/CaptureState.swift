@@ -63,6 +63,11 @@ final class CaptureState: ObservableObject {
         return try engine.takeFrame(session: id)
     }
 
+    func editorClient(for id: UInt64) throws -> RustEngineClient {
+        guard id == session, let engine = engine as? RustEngineClient else { throw EngineFailure.stale }
+        return engine
+    }
+
     func cancel() {
         if let session { engine?.cancel(session: session) }
         session = nil

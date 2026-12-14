@@ -131,6 +131,27 @@ final class RustEngineClient: EngineClient {
 
     func cancel(session: UInt64) { _ = kiki_engine_cancel(handle, session) }
 
+    func attachDisplay(session: UInt64, id: UInt32, size: CGSize) throws {
+        try EngineFailure.check(kiki_engine_attach_display(handle, session, id, size.width, size.height))
+    }
+
+    func drag(session: UInt64, phase: Int, point: CGPoint) throws {
+        try EngineFailure.check(kiki_engine_drag(handle, session, UInt32(phase), point.x, point.y))
+    }
+
+    func selection(session: UInt64) throws -> CGRect? {
+        var rect = KikiSelection()
+        try EngineFailure.check(kiki_engine_selection(handle, session, &rect))
+        guard rect.right > rect.left, rect.bottom > rect.top else { return nil }
+        return CGRect(x: Int(rect.left), y: Int(rect.top), width: Int(rect.right - rect.left),
+                      height: Int(rect.bottom - rect.top))
+    }
+
+    func cancelGesture(session: UInt64) -> Bool {
+        var changed: UInt8 = 0
+        return kiki_engine_cancel_gesture(handle, session, &changed) == KIKI_OK && changed != 0
+    }
+
     #if DEBUG
     func beginFixture(label: String) throws -> UInt64 {
         var session: UInt64 = 0

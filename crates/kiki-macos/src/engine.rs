@@ -1,3 +1,5 @@
+use crate::document::Document;
+use kiki_core::session::{SessionGate, SessionId};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[repr(i32)]
@@ -76,8 +78,10 @@ impl Job {
 
 #[derive(Default)]
 pub(crate) struct Engine {
-    generation: u64,
+    gate: SessionGate,
+    active: Option<SessionId>,
     job: Option<Arc<Job>>,
+    edit: Option<Document>,
     pub(crate) hotkey: Option<crate::platform::hotkey::Registration>,
 }
 
@@ -88,45 +92,73 @@ impl Engine {
                 return Err(Status::Busy);
             }
         }
-        self.generation = self.generation.checked_add(1).ok_or(Status::Failed)?;
+        let id = self
+            .gate
+            .start()
+            .map_err(|_| Status::Failed)?
+            .ok_or(Status::Busy)?;
         let job = Arc::new(Job(Mutex::new(JobState::Pending)));
         self.job = Some(job.clone());
-        Ok((self.generation, job))
+        self.active = Some(id);
+        Ok((id.value(), job))
     }
 
-    fn job(&self, session: u64) -> Result<&Job, Status> {
-        if session != self.generation {
-            return Err(Status::Stale);
-        }
-        self.job.as_deref().ok_or(Status::Stale)
+    fn session(&self, session: u64) -> Result<SessionId, Status> {
+        self.active
+            .filter(|id| id.value() == session)
+            .ok_or(Status::Stale)
     }
 
-    pub(crate) fn cancel(&self, session: u64) -> Result<(), Status> {
-        let mut state = self.job(session)?.state();
-        match *state {
-            JobState::Pending => *state = JobState::Cancelled,
-            JobState::Ready(_) => *state = JobState::Finished,
-            JobState::Cancelled | JobState::Finished => return Err(Status::Stale),
+    pub(crate) fn cancel(&mut self, session: u64) -> Result<(), Status> {
+        self.session(session)?;
+        if let Some(job) = &self.job {
+            let mut state = job.state();
+            match *state {
+                JobState::Pending => *state = JobState::Cancelled,
+                JobState::Ready(_) => *state = JobState::Finished,
+                JobState::Cancelled | JobState::Finished => {}
+            }
         }
+        self.gate.cancel();
+        self.active = None;
+        self.edit = None;
         Ok(())
     }
 
-    pub(crate) fn take_frame(&self, session: u64) -> Result<Frame, Status> {
-        let mut state = self.job(session)?.state();
-        match *state {
-            JobState::Pending => Err(Status::Pending),
-            JobState::Cancelled | JobState::Finished => Err(Status::Stale),
-            JobState::Ready(_) => match std::mem::replace(&mut *state, JobState::Finished) {
-                JobState::Ready(result) => result,
-                _ => Err(Status::Failed),
-            },
+    pub(crate) fn take_frame(&mut self, session: u64) -> Result<Arc<Frame>, Status> {
+        let id = self.session(session)?;
+        let job = self.job.as_deref().ok_or(Status::Stale)?;
+        let result = {
+            let mut state = job.state();
+            match *state {
+                JobState::Pending => return Err(Status::Pending),
+                JobState::Cancelled | JobState::Finished => return Err(Status::Stale),
+                JobState::Ready(_) => match std::mem::replace(&mut *state, JobState::Finished) {
+                    JobState::Ready(result) => result,
+                    _ => Err(Status::Failed),
+                },
+            }
+        };
+        let frame = Arc::new(result?);
+        let document = Document::new(frame.clone())?;
+        if !self.gate.accept_frame(id) {
+            return Err(Status::Stale);
         }
+        self.edit = Some(document);
+        Ok(frame)
+    }
+
+    pub(crate) fn document(&mut self, session: u64) -> Result<&mut Document, Status> {
+        self.session(session)?;
+        self.edit.as_mut().ok_or(Status::Stale)
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        let _ = self.cancel(self.generation);
+        if let Some(id) = self.active {
+            let _ = self.cancel(id.value());
+        }
     }
 }
 

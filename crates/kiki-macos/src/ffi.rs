@@ -5,6 +5,7 @@ use crate::platform::{
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
+use std::sync::Arc;
 
 #[repr(C)]
 pub(crate) struct FrameView {
@@ -14,6 +15,15 @@ pub(crate) struct FrameView {
     height: u32,
     row_bytes: u32,
     display_id: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct SelectionView {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 }
 
 fn ffi_status(call: impl FnOnce() -> Result<(), Status>) -> Status {
@@ -117,7 +127,7 @@ unsafe extern "C" fn kiki_engine_begin_capture(engine: *mut Engine, session: *mu
 unsafe extern "C" fn kiki_engine_cancel(engine: *mut Engine, session: u64) -> Status {
     ffi_status(|| {
         // SAFETY: The caller keeps the engine live and serializes calls on the main thread.
-        unsafe { engine.as_ref() }
+        unsafe { engine.as_mut() }
             .ok_or(Status::Invalid)?
             .cancel(session)
     })
@@ -127,7 +137,7 @@ unsafe extern "C" fn kiki_engine_cancel(engine: *mut Engine, session: u64) -> St
 unsafe extern "C" fn kiki_engine_take_frame(
     engine: *mut Engine,
     session: u64,
-    frame: *mut *mut Frame,
+    frame: *mut *const Frame,
 ) -> Status {
     ffi_status(|| {
         if frame.is_null() {
@@ -135,11 +145,11 @@ unsafe extern "C" fn kiki_engine_take_frame(
         }
         // SAFETY: The caller provides writable output storage and a live, serialized engine.
         let engine = unsafe {
-            frame.write(ptr::null_mut());
-            engine.as_ref()
+            frame.write(ptr::null());
+            engine.as_mut()
         }
         .ok_or(Status::Invalid)?;
-        let result = Box::into_raw(Box::new(engine.take_frame(session)?));
+        let result = Arc::into_raw(engine.take_frame(session)?);
         // SAFETY: Output storage is still valid and the caller takes ownership of the new frame.
         unsafe { frame.write(result) };
         Ok(())
@@ -170,11 +180,90 @@ unsafe extern "C" fn kiki_frame_view(frame: *const Frame, view: *mut FrameView) 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_frame_release(frame: *mut Frame) {
+unsafe extern "C" fn kiki_frame_release(frame: *const Frame) {
     if !frame.is_null() {
         // SAFETY: The caller returns the owned frame handle once, after any reads end.
-        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(frame) }));
+        let _ = catch_unwind(|| drop(unsafe { Arc::from_raw(frame) }));
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_attach_display(
+    engine: *mut Engine,
+    session: u64,
+    display_id: u32,
+    width: f64,
+    height: f64,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller has exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine
+            .document(session)?
+            .configure(display_id, width, height)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_drag(
+    engine: *mut Engine,
+    session: u64,
+    phase: u32,
+    x: f64,
+    y: f64,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller has exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.drag(phase, x, y)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_selection(
+    engine: *mut Engine,
+    session: u64,
+    selection: *mut SelectionView,
+) -> Status {
+    ffi_status(|| {
+        if selection.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller serializes access and keeps the engine alive.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let view =
+            engine
+                .document(session)?
+                .selection()
+                .map_or_else(SelectionView::default, |rect| SelectionView {
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                });
+        // SAFETY: The caller provided writable storage for one descriptor.
+        unsafe { selection.write(view) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_cancel_gesture(
+    engine: *mut Engine,
+    session: u64,
+    changed: *mut u8,
+) -> Status {
+    ffi_status(|| {
+        if changed.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller has exclusive engine access and writable flag storage.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let cancelled = engine.document(session)?.cancel_gesture();
+        // SAFETY: The checked out pointer is writable for one byte.
+        unsafe { changed.write(u8::from(cancelled)) };
+        Ok(())
+    })
 }
 
 #[cfg(debug_assertions)]
