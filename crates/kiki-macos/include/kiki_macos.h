@@ -9,7 +9,7 @@ typedef struct KikiEngine KikiEngine;
 typedef struct KikiDesktop KikiDesktop;
 typedef struct KikiFrame KikiFrame;
 typedef struct KikiExport KikiExport;
-typedef struct KikiPng KikiPng;
+typedef struct KikiEncodedImage KikiEncodedImage;
 typedef struct KikiAnnotations KikiAnnotations;
 
 typedef int32_t KikiStatus;
@@ -158,12 +158,13 @@ KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, const KikiTe
     KikiExport **export_job);
 // The caller owns the returned immutable CGImage (premultiplied BGRA8 in sRGB).
 KikiStatus kiki_export_render(const KikiExport *export_job, uint16_t corner_radius, CGImageRef *image);
-KikiStatus kiki_image_encode_png(CGImageRef image, KikiPng **png);
+enum { KIKI_FORMAT_PNG = 0, KIKI_FORMAT_JPEG = 1 };
+KikiStatus kiki_image_encode(CGImageRef image, uint32_t format, KikiEncodedImage **encoded);
 void kiki_export_release(KikiExport *export_job);
-void kiki_png_release(KikiPng *png);
-KikiStatus kiki_png_save(const KikiPng *png, const uint8_t *path, size_t length);
-// Pasteboard publication runs on the main thread.
-KikiStatus kiki_png_publish(const KikiPng *png);
+void kiki_encoded_image_release(KikiEncodedImage *image);
+KikiStatus kiki_encoded_image_save(const KikiEncodedImage *image, const uint8_t *path, size_t length);
+// Pasteboard publication accepts PNG and runs on the main thread.
+KikiStatus kiki_encoded_image_publish(const KikiEncodedImage *image);
 
 // Debug builds only. The byte slice is borrowed for the duration of the call.
 #ifdef KIKI_DEBUG

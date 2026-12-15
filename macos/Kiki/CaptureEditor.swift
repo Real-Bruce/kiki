@@ -38,7 +38,7 @@ enum CaptureAction {
         case .pen: return "画笔"
         case .text: return "文字"
         case .undo: return "撤销（⌘Z）"
-        case .save: return "保存 PNG（⌘S）"
+        case .save: return "保存（⌘S）"
         case .copy: return "复制（回车）"
         case .cancel: return "取消（Esc）"
         case .redo: return "重做（⇧⌘Z）"
@@ -90,6 +90,11 @@ struct CaptureActionIcon: View {
     }
 }
 
+struct ScreenshotSaveDestination: Sendable {
+    let url: URL
+    let format: ScreenshotFormat
+}
+
 @MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
@@ -108,7 +113,7 @@ final class CaptureEditorModel: ObservableObject {
     let toolbarActions: [CaptureAction]
     private var hoverDisplay: UInt32?
     var moveSelection = false
-    var chooseSavePath: (() async -> String?)?
+    var chooseSaveDestination: (() async -> ScreenshotSaveDestination?)?
     var onClose: (() -> Void)?
     var onBusyChange: ((Bool) -> Void)?
     var onSaved: ((URL) -> Void)?
@@ -129,6 +134,19 @@ final class CaptureEditorModel: ObservableObject {
     var hasSizeParameter: Bool { hasStrokeTool || hasTextTool }
     var sizeParameter: AnnotationSize { hasTextTool ? .text : .stroke }
     var parameterValue: Int { hasTextTool ? textSize : strokeWidth }
+
+    func selectionPath(on display: CGRect) -> Path? {
+        guard let selection else { return nil }
+        let layout = layout
+        let radius = min(CGFloat(preferences.cornerRadius), CGFloat(min(layout.width, layout.height)) / 2)
+        guard radius > 0, layout.sx > 0, layout.sy > 0 else {
+            return Path(selection.offsetBy(dx: -display.minX, dy: -display.minY))
+        }
+        let pixels = CGRect(x: 0, y: 0, width: Int(layout.width), height: Int(layout.height))
+        return Path(roundedRect: pixels, cornerRadius: radius, style: .circular)
+            .applying(CGAffineTransform(a: 1 / layout.sx, b: 0, c: 0, d: 1 / layout.sy,
+                                       tx: layout.x - display.minX, ty: layout.y - display.minY))
+    }
 
     init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32,
          preferences: ScreenshotPreferences = ScreenshotPreferences()) {
@@ -355,12 +373,12 @@ final class CaptureEditorModel: ObservableObject {
                 if !completed, textDraft != nil { focusTextInput() }
             }
             do {
-                let path: String?
+                let destination: ScreenshotSaveDestination?
                 if action == .save {
-                    guard let chosen = await chooseSavePath?() else { return }
-                    path = chosen
+                    guard let chosen = await chooseSaveDestination?() else { return }
+                    destination = chosen
                 } else {
-                    path = nil
+                    destination = nil
                 }
                 try Task.checkCancellation()
                 outputMessage = action == .save ? "正在保存…" : "正在复制…"
@@ -371,14 +389,15 @@ final class CaptureEditorModel: ObservableObject {
                     outputMessage = "文字超过长度上限，请缩短后重试。"
                     return
                 }
-                let png = try await Task.detached(priority: .userInitiated) {
-                    let png = try export.encode()
-                    if let path { try png.save(to: path) }
-                    return png
+                let cornerRadius = preferences.cornerRadius
+                let encoded = try await Task.detached(priority: .userInitiated) {
+                    let encoded = try export.encode(format: destination?.format ?? .png, cornerRadius: cornerRadius)
+                    if let destination { try encoded.save(to: destination.url.path) }
+                    return encoded
                 }.value
                 try Task.checkCancellation()
-                if action == .copy { try png.publish() }
-                if let path { onSaved?(URL(fileURLWithPath: path).deletingLastPathComponent()) }
+                if let destination { onSaved?(destination.url.deletingLastPathComponent()) }
+                else { try encoded.publish() }
                 completed = true
                 onClose?()
             } catch is CancellationError {
@@ -414,16 +433,16 @@ struct CaptureEditor: View {
             Canvas { context, size in
                 var mask = Path(CGRect(origin: .zero, size: size))
                 let selection = model.selection.map(localRect)
-                let preview = model.windowPreview.map(localRect)
-                if let selection { drawAnnotations(context, in: selection) }
-                if let visible = selection ?? preview {
-                    let onScreen = visible.intersection(CGRect(origin: .zero, size: size))
-                    if !onScreen.isNull { mask.addRect(onScreen) }
+                let selectedPath = model.selectionPath(on: frame.bounds)
+                let outline = selectedPath ?? model.windowPreview.map { Path(localRect($0)) }
+                if let selection, let selectedPath {
+                    drawAnnotations(context, in: selection, clippedTo: selectedPath)
                 }
+                if let outline { mask.addPath(outline) }
                 context.fill(mask, with: .color(.black.opacity(0.43)), style: FillStyle(eoFill: true))
-                if let outline = selection ?? preview {
-                    context.stroke(Path(outline), with: .color(.white.opacity(0.85)), lineWidth: 2)
-                    context.stroke(Path(outline), with: .color(accent), lineWidth: 1)
+                if let outline {
+                    context.stroke(outline, with: .color(.white.opacity(0.85)), lineWidth: 2)
+                    context.stroke(outline, with: .color(accent), lineWidth: 1)
                 }
                 guard let selection else { return }
                 for point in handles(of: selection) {
@@ -590,12 +609,12 @@ struct CaptureEditor: View {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect) {
+    private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect, clippedTo path: Path) {
         guard let annotations = model.annotations else { return }
         let layout = annotations.layout
         guard layout.width > 0 && layout.sx > 0 && layout.sy > 0 else { return }
         var drawing = context
-        drawing.clip(to: Path(rect))
+        drawing.clip(to: path)
         let origin = CGPoint(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
         drawing.translateBy(x: origin.x, y: origin.y)
         drawing.scaleBy(x: 1 / layout.sx, y: 1 / layout.sy)

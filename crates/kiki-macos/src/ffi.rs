@@ -5,8 +5,9 @@ use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
     hotkey::{Callback, Registration, Shortcut},
-    output::{self, Export, Png},
+    output::{self, EncodedImage, Export},
 };
+use kiki_core::config::OutputFormat;
 use kiki_core::geometry::PixelRect;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGContext, CGImage};
@@ -158,7 +159,11 @@ unsafe extern "C" fn kiki_export_render(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_image_encode_png(image: *const CGImage, output: *mut *mut Png) -> Status {
+unsafe extern "C" fn kiki_image_encode(
+    image: *const CGImage,
+    format: u32,
+    output: *mut *mut EncodedImage,
+) -> Status {
     ffi_status(|| {
         if output.is_null() {
             return Err(Status::Invalid);
@@ -169,9 +174,14 @@ unsafe extern "C" fn kiki_image_encode_png(image: *const CGImage, output: *mut *
             image.as_ref()
         }
         .ok_or(Status::Invalid)?;
-        let png = output::encode_png(image)?;
-        // SAFETY: The output pointer is valid and the caller takes ownership of the PNG buffer.
-        unsafe { output.write(Box::into_raw(Box::new(png))) };
+        let format = match format {
+            0 => OutputFormat::Png,
+            1 => OutputFormat::Jpeg,
+            _ => return Err(Status::Invalid),
+        };
+        let encoded = output::encode(image, format)?;
+        // SAFETY: The output pointer is valid and the caller takes ownership of the encoded buffer.
+        unsafe { output.write(Box::into_raw(Box::new(encoded))) };
         Ok(())
     })
 }
@@ -185,41 +195,45 @@ unsafe extern "C" fn kiki_export_release(export: *mut Export) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_png_release(png: *mut Png) {
-    if !png.is_null() {
-        // SAFETY: The caller returns the PNG allocation exactly once, after any use.
-        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(png) }));
+unsafe extern "C" fn kiki_encoded_image_release(image: *mut EncodedImage) {
+    if !image.is_null() {
+        // SAFETY: The caller returns the encoded allocation exactly once, after any use.
+        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(image) }));
     }
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_png_save(png: *const Png, path: *const u8, length: usize) -> Status {
+unsafe extern "C" fn kiki_encoded_image_save(
+    image: *const EncodedImage,
+    path: *const u8,
+    length: usize,
+) -> Status {
     ffi_status(|| {
         if path.is_null() || !(1..=4096).contains(&length) {
             return Err(Status::Invalid);
         }
-        // SAFETY: The caller holds the immutable PNG alive and provides length readable path bytes.
-        let (png, bytes) = unsafe { (png.as_ref(), std::slice::from_raw_parts(path, length)) };
-        let png = png.ok_or(Status::Invalid)?;
+        // SAFETY: The immutable image is kept alive and the caller provides readable path bytes.
+        let (image, bytes) = unsafe { (image.as_ref(), std::slice::from_raw_parts(path, length)) };
+        let image = image.ok_or(Status::Invalid)?;
         let path = std::str::from_utf8(bytes).map_err(|_| Status::Invalid)?;
         if path.contains('\0') {
             return Err(Status::Invalid);
         }
-        output::save(png, std::path::Path::new(path)).map_err(|_| Status::Failed)
+        output::save(image, std::path::Path::new(path)).map_err(|_| Status::Failed)
     })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
+unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> Status {
     ffi_status(|| {
-        // SAFETY: The caller keeps the PNG live and calls on the main thread for AppKit.
-        output::publish(unsafe { png.as_ref() }.ok_or(Status::Invalid)?)
+        // SAFETY: The caller keeps the image live and calls on the main thread for AppKit.
+        output::publish(unsafe { image.as_ref() }.ok_or(Status::Invalid)?)
     })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    9
+    10
 }
 
 #[unsafe(no_mangle)]

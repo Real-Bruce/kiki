@@ -5,6 +5,7 @@ import ImageIO
 import KikiRust
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 #if SWIFT_PACKAGE
 @testable import KikiLogic
 #endif
@@ -287,7 +288,7 @@ struct CaptureTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("圆角.png")
-        try rounded.encodePNG().save(to: file.path)
+        try rounded.encode().save(to: file.path)
         let decoded = try decode(Data(contentsOf: file))
         #expect(decoded.width == 440 && decoded.height == 200)
         for (x, y) in [(16, 16), (140, 150), (416, 23), (220, 100), (439, 199)] {
@@ -297,6 +298,48 @@ struct CaptureTests {
             #expect(zip(actual, expected).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 })
         }
         #expect(try rgba(decoded, x: 220, y: 100) == [0, 0, 0, 0])
+
+        let jpegFile = folder.appendingPathComponent("圆角.jpeg")
+        let jpeg = try rounded.encode(format: .jpeg)
+        #expect(throws: EngineFailure.invalid) { try jpeg.publish() }
+        try jpeg.save(to: jpegFile.path)
+        let jpegBytes = try Data(contentsOf: jpegFile)
+        #expect(Array(jpegBytes.prefix(3)) == [0xff, 0xd8, 0xff])
+        let reference = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(reference as CFMutableData,
+                                                                        UTType.jpeg.identifier as CFString,
+                                                                        1, nil))
+        CGImageDestinationAddImage(destination, rounded, [kCGImageDestinationLossyCompressionQuality: 0.90] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+        #expect(jpegBytes == reference as Data)
+        let decodedJPEG = try decode(jpegBytes)
+        #expect(decodedJPEG.width == 440 && decodedJPEG.height == 200)
+        for (x, y) in [(1, 1), (220, 100), (439, 199)] {
+            let background = try rgba(decodedJPEG, x: x, y: y)
+            #expect(background[3] == 255)
+            #expect(background.prefix(3).allSatisfy { $0 >= 250 }, "JPEG white background at (\(x), \(y))")
+        }
+        let color = try rgba(decodedJPEG, x: 350, y: 100)
+        #expect(zip(color, [180, 40, 10, 255]).allSatisfy { abs(Int($0.0) - $0.1) <= 3 })
+    }
+
+    @Test func roundedSelectionPreviewUsesOutputPixelsAcrossDisplays() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        let frames = try #require(try engine.takeDesktop(session: session))
+        var preferences = ScreenshotPreferences()
+        preferences.setCornerRadius(256)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
+                                       preferences: preferences)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -80, y: 10))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 80, y: 89))
+        #expect(model.layout.width == 320 && model.layout.height == 158)
+        let left = try #require(model.selectionPath(on: CGRect(x: -100, y: 0, width: 100, height: 100)))
+        let right = try #require(model.selectionPath(on: CGRect(x: 0, y: 0, width: 100, height: 100)))
+        #expect(!left.contains(CGPoint(x: 21, y: 11)))
+        #expect(left.contains(CGPoint(x: 99, y: 11)))
+        #expect(right.contains(CGPoint(x: 1, y: 11)))
+        #expect(!right.contains(CGPoint(x: 79, y: 11)))
     }
 
     @Test func roundedOnePixelAppliesCoverageOnceAcrossFourCorners() throws {
@@ -320,7 +363,7 @@ struct CaptureTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("宽图.png")
-        try wide.encodePNG().save(to: file.path)
+        try wide.encode().save(to: file.path)
         let decoded = try decode(Data(contentsOf: file))
         #expect(decoded.width == Int(width) && decoded.height == 159)
         #expect(try rgba(decoded, x: Int(width) - 1, y: 0) == [0, 0, 0, 0])
@@ -721,11 +764,13 @@ struct CaptureTests {
     }
 
     @Test func saveUsesCurrentTextAndDismissingThePanelKeepsTheEditorOpen() async throws {
-        let (model, input) = try liveTextEditor("中文 A🙂\n第二行")
+        var preferences = ScreenshotPreferences()
+        preferences.setCornerRadius(79)
+        let (model, input) = try liveTextEditor("中文 A🙂\n第二行", preferences: preferences)
         let initial = try #require(model.textDraft)
         var savedDirectory: URL?
         model.onSaved = { savedDirectory = $0 }
-        model.chooseSavePath = { nil }
+        model.chooseSaveDestination = { nil }
         model.perform(.save)
         try await waitForOutput(model)
         #expect(model.textDraft?.id == initial.id)
@@ -739,15 +784,49 @@ struct CaptureTests {
         let file = folder.appendingPathComponent("直接保存.png")
         var saved = false
         model.onClose = { saved = true }
-        model.chooseSavePath = { file.path }
+        let original = Data([9, 8, 7])
+        try original.write(to: file)
+        model.chooseSaveDestination = { ScreenshotSaveDestination(url: file, format: .jpeg) }
+        model.perform(.save)
+        try await waitForOutput(model)
+        #expect(!saved)
+        #expect(model.outputMessage != nil)
+        #expect(try Data(contentsOf: file) == original)
+        #expect(model.textDraft?.id == initial.id)
+        #expect(savedDirectory == nil)
+
+        model.chooseSaveDestination = { ScreenshotSaveDestination(url: file, format: .png) }
         model.perform(.save)
         try await waitForOutput(model)
         #expect(saved)
         #expect(savedDirectory?.standardizedFileURL == folder.standardizedFileURL)
         #expect(input.string == "中文 A🙂\n第二行")
         let image = try decode(Data(contentsOf: file))
+        #expect(try rgba(image, x: 0, y: 0) == [0, 0, 0, 0])
         #expect(try pixelCount(image, CGRect(x: 86, y: 50, width: 230, height: 70)) { r, g, b, a in
             r > 230 && g < 90 && b < 100 && a == 255
+        } > 40)
+    }
+
+    @Test func temporaryJPEGUsesTheCurrentRoundedCaptureWithoutChangingItsDefaults() async throws {
+        var preferences = ScreenshotPreferences()
+        preferences.setCornerRadius(79)
+        let (model, input) = try liveTextEditor("临时保存文字", preferences: preferences)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("临时.jpeg")
+        model.chooseSaveDestination = { ScreenshotSaveDestination(url: file, format: .jpeg) }
+        model.perform(.save)
+        try await waitForOutput(model)
+        #expect(input.string == "临时保存文字")
+        #expect(model.preferences.outputFormat == .png && model.preferences.cornerRadius == 79)
+        let data = try Data(contentsOf: file)
+        #expect(Array(data.prefix(3)) == [0xff, 0xd8, 0xff])
+        let image = try decode(data)
+        #expect(try rgba(image, x: 1, y: 1) == [255, 255, 255, 255])
+        #expect(try pixelCount(image, CGRect(x: 85, y: 45, width: 195, height: 65)) { r, g, b, _ in
+            r > 180 && g < 115 && b < 115
         } > 40)
     }
 
@@ -810,12 +889,14 @@ struct CaptureTests {
         #expect(try Data(contentsOf: other) == Data(contentsOf: edited))
     }
 
-    private func liveTextEditor(_ content: String) throws -> (CaptureEditorModel, CaptureTextView) {
+    private func liveTextEditor(_ content: String, preferences: ScreenshotPreferences = ScreenshotPreferences())
+        throws -> (CaptureEditorModel, CaptureTextView) {
         let engine = try RustEngineClient()
         let session = try engine.beginMixedFixture()
         let captured = try engine.takeDesktop(session: session)
         let frames = try #require(captured)
-        let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
+                                       preferences: preferences)
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
         model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
         model.perform(.text)

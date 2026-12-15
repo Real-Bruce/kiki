@@ -6,13 +6,18 @@ use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use kiki_core::image::for_each_rounded_corner_pixel;
+use kiki_core::{
+    config::{MAX_CORNER_RADIUS, OutputFormat},
+    image::for_each_rounded_corner_pixel,
+};
 use objc2::{
     msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool},
 };
-use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{
+    CFDictionary, CFMutableData, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
     CGBitmapContextGetData, CGContext, CGImage, CGLineCap, CGLineJoin,
@@ -30,17 +35,25 @@ pub(crate) struct Export {
     pub(crate) annotations: Annotations,
 }
 
-pub(crate) struct Png(pub(crate) Vec<u8>);
+pub(crate) struct EncodedImage {
+    format: OutputFormat,
+    bytes: Vec<u8>,
+}
 
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
+    static kCGImageDestinationLossyCompressionQuality: &'static CFString;
     fn CGImageDestinationCreateWithData(
         data: *mut CFMutableData,
         uti: &CFString,
         count: usize,
         options: *const c_void,
     ) -> *mut CFType;
-    fn CGImageDestinationAddImage(destination: &CFType, image: &CGImage, options: *const c_void);
+    fn CGImageDestinationAddImage(
+        destination: &CFType,
+        image: &CGImage,
+        options: Option<&CFDictionary>,
+    );
     fn CGImageDestinationFinalize(destination: &CFType) -> bool;
 }
 
@@ -91,7 +104,7 @@ impl Export {
             for_each_rounded_corner_pixel(
                 width as usize,
                 height as usize,
-                corner_radius,
+                corner_radius.min(MAX_CORNER_RADIUS),
                 |x, y, coverage| {
                     let offset = y * stride as usize + x * 4;
                     // Mask RGB and alpha together because the bitmap is premultiplied.
@@ -135,22 +148,37 @@ impl Export {
     }
 }
 
-pub(crate) fn encode_png(image: &CGImage) -> Result<Png, Status> {
+pub(crate) fn encode(image: &CGImage, format: OutputFormat) -> Result<EncodedImage, Status> {
     let data = CFMutableData::new(None, 0).ok_or(Status::Failed)?;
-    let png = CFString::from_str("public.png");
+    let uti = CFString::from_str(match format {
+        OutputFormat::Png => "public.png",
+        OutputFormat::Jpeg => "public.jpeg",
+    });
+    let options = if format == OutputFormat::Jpeg {
+        let quality = CFNumber::new_f64(0.90);
+        // SAFETY: The ImageIO key is an immutable CFString with process lifetime.
+        let key = unsafe { kCGImageDestinationLossyCompressionQuality };
+        Some(CFDictionary::from_slices(&[key], &[&*quality]))
+    } else {
+        None
+    };
     // SAFETY: ImageIO receives a new mutable data object with no concurrent access, an
     // immutable source image and valid UTI. The destination's Create reference is retained.
     let destination = unsafe {
         let raw = CGImageDestinationCreateWithData(
             CFRetained::as_ptr(&data).as_ptr(),
-            &png,
+            &uti,
             1,
             ptr::null(),
         );
         let raw = NonNull::new(raw).ok_or(Status::Failed)?;
         let destination = CFRetained::from_raw(raw);
-        // ImageIO converts the premultiplied CGImage to straight-alpha PNG samples.
-        CGImageDestinationAddImage(&destination, image, ptr::null());
+        // ImageIO writes straight-alpha PNG or composites alpha over its default white for JPEG.
+        CGImageDestinationAddImage(
+            &destination,
+            image,
+            options.as_deref().map(CFDictionary::as_opaque),
+        );
         if !CGImageDestinationFinalize(&destination) {
             return Err(Status::Failed);
         }
@@ -164,7 +192,10 @@ pub(crate) fn encode_png(image: &CGImage) -> Result<Png, Status> {
         .try_reserve_exact(bytes.len())
         .map_err(|_| Status::Failed)?;
     owned.extend_from_slice(bytes);
-    Ok(Png(owned))
+    Ok(EncodedImage {
+        format,
+        bytes: owned,
+    })
 }
 
 fn draw_annotation(context: &CGContext, annotation: &Annotation, vertices: &[Vertex]) {
@@ -220,14 +251,17 @@ fn draw_annotation(context: &CGContext, annotation: &Annotation, vertices: &[Ver
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {}
 
-pub(crate) fn publish(png: &Png) -> Result<(), Status> {
+pub(crate) fn publish(image: &EncodedImage) -> Result<(), Status> {
+    if image.format != OutputFormat::Png {
+        return Err(Status::Invalid);
+    }
     let item_class = AnyClass::get(c"NSPasteboardItem").ok_or(Status::Failed)?;
     let clipboard_class = AnyClass::get(c"NSPasteboard").ok_or(Status::Failed)?;
     let png_type = NSString::from_str("public.png");
     // SAFETY: This runs on the main thread. NSData copies the live byte slice. The named
     // AppKit classes accept these selectors and all Cocoa objects stay retained for the call.
     unsafe {
-        let data = NSData::dataWithBytes_length(png.0.as_ptr().cast(), png.0.len());
+        let data = NSData::dataWithBytes_length(image.bytes.as_ptr().cast(), image.bytes.len());
         let item: Option<Retained<AnyObject>> = msg_send![item_class, new];
         let item = item.ok_or(Status::Failed)?;
         let prepared: Bool = msg_send![&item, setData: &*data, forType: &*png_type];
@@ -256,13 +290,17 @@ impl Drop for StagingFile {
     }
 }
 
-pub(crate) fn save(png: &Png, destination: &Path) -> io::Result<()> {
+pub(crate) fn save(image: &EncodedImage, destination: &Path) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .ok_or(io::ErrorKind::InvalidInput)?;
-    if destination.file_name().is_none() {
+    if !destination
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case(image.format.extension()))
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     for _ in 0..16 {
@@ -282,7 +320,7 @@ pub(crate) fn save(png: &Png, destination: &Path) -> io::Result<()> {
             path,
             replaced: false,
         };
-        file.write_all(&png.0)?;
+        file.write_all(&image.bytes)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&staging.path, destination)?;

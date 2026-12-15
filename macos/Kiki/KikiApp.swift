@@ -211,9 +211,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             guard let self, let model, editor === model else { return }
             dismissCapture()
         }
-        model.chooseSavePath = { [weak self, weak model] in
+        model.chooseSaveDestination = { [weak self, weak model] in
             guard let self, let model else { return nil }
-            return await chooseSavePath(for: model.controlDisplay)
+            return await chooseSaveDestination(for: model.controlDisplay, defaultFormat: model.preferences.outputFormat)
         }
         model.onSaved = { [weak self] directory in
             self?.preferences.update { $0.saveDirectory = directory.path }
@@ -234,21 +234,25 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.hover(at: CGPoint(x: initialPointer.x, y: mainTop - initialPointer.y), display: initialDisplay)
     }
 
-    private func chooseSavePath(for display: UInt32) async -> String? {
+    private func chooseSaveDestination(for display: UInt32, defaultFormat: ScreenshotFormat) async
+        -> ScreenshotSaveDestination? {
         guard let overlay = captureWindows[display] ?? captureWindows.values.first else { return nil }
         overlay.makeKeyAndOrderFront(nil)
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
+        panel.canSelectHiddenExtension = false
+        panel.isExtensionHidden = false
         if let directory = preferences.values.saveDirectory {
             panel.directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
-        panel.nameFieldStringValue = "kiki_\(formatter.string(from: Date())).png"
+        let options = SavePanelFormat(panel: panel, format: defaultFormat)
+        options.configure(fileName: "kiki_\(formatter.string(from: Date()))")
         let response = await panel.beginSheetModal(for: overlay)
-        return response == .OK ? panel.url?.path : nil
+        guard response == .OK, let url = panel.url else { return nil }
+        return ScreenshotSaveDestination(url: url, format: options.format)
     }
 
     @objc nonisolated private func invalidateCapture() {
@@ -279,6 +283,51 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             previousApp.activate(from: .current)
         }
         previousApp = nil
+    }
+}
+
+@MainActor
+private final class SavePanelFormat: NSObject, NSOpenSavePanelDelegate {
+    private weak var panel: NSSavePanel?
+    private(set) var format: ScreenshotFormat
+
+    init(panel: NSSavePanel, format: ScreenshotFormat) {
+        self.panel = panel
+        self.format = format
+        super.init()
+        let label = NSTextField(labelWithString: "格式")
+        let picker = NSPopUpButton()
+        picker.addItems(withTitles: ScreenshotFormat.allCases.map(\.label))
+        picker.selectItem(withTitle: format.label)
+        picker.setAccessibilityLabel("文件格式")
+        picker.target = self
+        picker.action = #selector(formatChanged(_:))
+        let row = NSStackView(views: [label, picker])
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        row.frame.size = row.fittingSize
+        panel.accessoryView = row
+        panel.delegate = self
+    }
+
+    func configure(fileName: String) {
+        panel?.allowedContentTypes = [format == .png ? .png : .jpeg]
+        panel?.nameFieldStringValue = format.fileName(for: fileName)
+    }
+
+    @objc private func formatChanged(_ sender: NSPopUpButton) {
+        let choices = ScreenshotFormat.allCases
+        guard let panel, choices.indices.contains(sender.indexOfSelectedItem) else { return }
+        format = choices[sender.indexOfSelectedItem]
+        configure(fileName: panel.nameFieldStringValue)
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        guard format.matchesFileExtension(of: url) else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteInvalidFileNameError, userInfo: [
+                NSLocalizedDescriptionKey: "请将文件扩展名改为 .\(format.rawValue)。"
+            ])
+        }
     }
 }
 

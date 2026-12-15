@@ -27,12 +27,38 @@ struct PixelScroll {
 }
 
 struct SettingsSizeSlider: NSViewRepresentable {
+    enum Parameter {
+        case annotation(DrawingTool)
+        case cornerRadius
+
+        var range: ClosedRange<Int> {
+            switch self {
+            case .annotation(let tool): return tool.sizeParameter.range
+            case .cornerRadius: return ScreenshotPreferences.cornerRadiusRange
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .annotation(let tool): return tool.sizeLabel
+            case .cornerRadius: return "圆角半径"
+            }
+        }
+
+        func value(in screenshot: ScreenshotPreferences) -> Int {
+            switch self {
+            case .annotation(let tool): return screenshot[size: tool]
+            case .cornerRadius: return Int(screenshot.cornerRadius)
+            }
+        }
+    }
+
     @Environment(\.colorScheme) private var colorScheme
-    let tool: DrawingTool
+    let parameter: Parameter
     let preferences: PreferencesStore
 
     func makeNSView(context: Context) -> Control {
-        Control(tool: tool, preferences: preferences)
+        Control(parameter: parameter, preferences: preferences)
     }
 
     func updateNSView(_ slider: Control, context: Context) {
@@ -41,23 +67,22 @@ struct SettingsSizeSlider: NSViewRepresentable {
     }
 
     final class Control: NSSlider {
-        private let tool: DrawingTool
+        private let parameter: Parameter
         private weak var preferences: PreferencesStore?
         private var scroll = PixelScroll()
         private var lastScroll = 0.0
 
-        init(tool: DrawingTool, preferences: PreferencesStore) {
-            self.tool = tool
+        init(parameter: Parameter, preferences: PreferencesStore) {
+            self.parameter = parameter
             self.preferences = preferences
             super.init(frame: .zero)
-            let range = tool.sizeParameter.sliderRange
-            minValue = range.lowerBound
-            maxValue = range.upperBound
+            minValue = Double(parameter.range.lowerBound)
+            maxValue = Double(parameter.range.upperBound)
             controlSize = .small
             isContinuous = true
             target = self
             action = #selector(sizeChanged(_:))
-            setAccessibilityLabel("\(tool.sizeLabel)，单位像素")
+            setAccessibilityLabel("\(parameter.label)，单位像素")
             syncFromPreferences()
         }
 
@@ -67,13 +92,19 @@ struct SettingsSizeSlider: NSViewRepresentable {
         func syncFromPreferences() {
             guard let preferences else { return }
             isEnabled = preferences.canEdit
-            let value = preferences.values.screenshot[size: tool]
+            let value = parameter.value(in: preferences.values.screenshot)
             if Int(doubleValue.rounded()) != value { doubleValue = Double(value) }
         }
 
         @objc func sizeChanged(_ sender: NSSlider) {
             guard isEnabled else { return }
-            preferences?.setScreenshotSize(Int(sender.doubleValue.rounded()), for: tool)
+            let value = Int(sender.doubleValue.rounded())
+            switch parameter {
+            case .annotation(let tool):
+                preferences?.setScreenshotSize(value, for: tool)
+            case .cornerRadius:
+                preferences?.update { $0.screenshot.setCornerRadius(value) }
+            }
         }
 
         override func scrollWheel(with event: NSEvent) {
@@ -86,7 +117,7 @@ struct SettingsSizeSlider: NSViewRepresentable {
             if event.phase.contains(.began) || event.timestamp - lastScroll >= 0.24 { scroll = PixelScroll() }
             lastScroll = event.timestamp
             let current = Int(doubleValue.rounded())
-            let next = scroll.adjust(current, within: tool.sizeParameter.range, delta: delta,
+            let next = scroll.adjust(current, within: parameter.range, delta: delta,
                                      precise: event.hasPreciseScrollingDeltas)
             if next != current {
                 doubleValue = Double(next)

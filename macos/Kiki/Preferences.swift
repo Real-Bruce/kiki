@@ -9,6 +9,22 @@ enum KikiAppearance: String, CaseIterable, Codable, Sendable {
     case system, light, dark
 }
 
+enum ScreenshotFormat: String, CaseIterable, Codable, Sendable {
+    case png, jpeg
+
+    var label: String { rawValue.uppercased() }
+
+    func fileName(for proposedName: String) -> String {
+        let name = proposedName as NSString
+        let knownExtensions = ["png", "jpg", "jpeg"]
+        let stem = knownExtensions.contains(name.pathExtension.lowercased())
+            ? name.deletingPathExtension : proposedName
+        return "\(stem).\(rawValue)"
+    }
+
+    func matchesFileExtension(of url: URL) -> Bool { url.pathExtension.lowercased() == rawValue }
+}
+
 enum DrawingTool: UInt8, CaseIterable, Sendable {
     case rectangle = 1, arrow = 2, pen = 4, text = 8
 
@@ -25,6 +41,8 @@ enum DrawingTool: UInt8, CaseIterable, Sendable {
 }
 
 struct ScreenshotPreferences: Codable, Equatable, Sendable {
+    static let cornerRadiusRange = 0...256
+
     var tools: UInt8 = 15
     var showsHints = true
     var color: UInt32 = 0xFF3B40
@@ -32,6 +50,39 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     var arrowWidth: UInt8 = 3
     var penWidth: UInt8 = 3
     var textSize: UInt16 = 24
+    private(set) var outputFormat = ScreenshotFormat.png
+    private(set) var cornerRadius: UInt16 = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case tools, showsHints, color, rectangleWidth, arrowWidth, penWidth, textSize
+        case outputFormat, cornerRadius
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        tools = try fields.decode(UInt8.self, forKey: .tools)
+        showsHints = try fields.decode(Bool.self, forKey: .showsHints)
+        color = try fields.decode(UInt32.self, forKey: .color)
+        rectangleWidth = try fields.decode(UInt8.self, forKey: .rectangleWidth)
+        arrowWidth = try fields.decode(UInt8.self, forKey: .arrowWidth)
+        penWidth = try fields.decode(UInt8.self, forKey: .penWidth)
+        textSize = try fields.decode(UInt16.self, forKey: .textSize)
+        outputFormat = try fields.decodeIfPresent(ScreenshotFormat.self, forKey: .outputFormat) ?? .png
+        let radius = try fields.decodeIfPresent(UInt16.self, forKey: .cornerRadius) ?? 0
+        cornerRadius = outputFormat == .png ? radius : 0
+    }
+
+    mutating func setOutputFormat(_ format: ScreenshotFormat) {
+        outputFormat = format
+        if format == .jpeg { cornerRadius = 0 }
+    }
+
+    mutating func setCornerRadius(_ value: Int) {
+        guard outputFormat == .png, Self.cornerRadiusRange.contains(value) else { return }
+        cornerRadius = UInt16(value)
+    }
 
     func includes(_ tool: DrawingTool) -> Bool { tools & tool.rawValue != 0 }
 
@@ -62,6 +113,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     var valid: Bool {
         tools <= 15 && color <= 0xFFFFFF
             && DrawingTool.allCases.allSatisfy { $0.sizeParameter.range.contains(self[size: $0]) }
+            && Self.cornerRadiusRange.contains(Int(cornerRadius))
     }
 }
 

@@ -114,7 +114,7 @@ struct KikiSettings: View {
             }
             Section("编辑快捷键") {
                 LabeledContent("复制截图", value: "回车")
-                LabeledContent("保存 PNG", value: "⌘S")
+                LabeledContent("保存截图", value: "⌘S")
                 LabeledContent("撤销 / 重做", value: "⌘Z / ⇧⌘Z")
                 LabeledContent("移动选区", value: "按住空格拖动")
                 LabeledContent("选择当前屏幕", value: "F")
@@ -174,6 +174,22 @@ struct KikiSettings: View {
                     }
                 }
             }
+            Section(screenshot.outputFormat == .png ? "保存与圆角" : "保存") {
+                LabeledContent("默认保存格式") {
+                    Picker("默认保存格式", selection: Binding(
+                        get: { preferences.values.screenshot.outputFormat },
+                        set: { format in preferences.update { $0.screenshot.setOutputFormat(format) } }
+                    )) {
+                        ForEach(ScreenshotFormat.allCases, id: \.self) { format in
+                            Text(format.label).tag(format)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 132)
+                }
+                if screenshot.outputFormat == .png { cornerRadiusRow(screenshot.cornerRadius) }
+            }
             Section {
                 Button("恢复截图默认设置") { preferences.resetScreenshot() }
                 Text("工具与默认样式用于下一次截图。").foregroundStyle(.secondary)
@@ -185,7 +201,7 @@ struct KikiSettings: View {
         HStack(spacing: 8) {
             Text(tool.sizeLabel)
             Spacer(minLength: 8)
-            SettingsSizeSlider(tool: tool, preferences: preferences)
+            SettingsSizeSlider(parameter: .annotation(tool), preferences: preferences)
                 .frame(width: 190, height: 18)
             Text("\(value) px")
                 .monospacedDigit()
@@ -193,6 +209,43 @@ struct KikiSettings: View {
                 .frame(width: 48, alignment: .trailing)
                 .accessibilityHidden(true)
         }
+    }
+
+    private func cornerRadiusRow(_ radius: UInt16) -> some View {
+        HStack(spacing: 16) {
+            Canvas { context, size in
+                let tile: CGFloat = 12
+                let rows = Int(ceil(size.height / tile))
+                let columns = Int(ceil(size.width / tile))
+                for row in 0..<rows {
+                    for column in 0..<columns {
+                        let cell = CGRect(x: CGFloat(column) * tile, y: CGFloat(row) * tile, width: tile, height: tile)
+                        context.fill(Path(cell), with: .color(.primary.opacity((row + column).isMultiple(of: 2) ? 0.06 : 0.12)))
+                    }
+                }
+                let sample = CGRect(origin: .zero, size: size).insetBy(dx: 12, dy: 8)
+                let previewRadius = CGFloat(radius) / CGFloat(ScreenshotPreferences.cornerRadiusRange.upperBound)
+                    * sample.height / 2
+                context.fill(Path(roundedRect: sample, cornerRadius: previewRadius, style: .circular),
+                             with: .color(accent))
+            }
+            .frame(width: 132, height: 64)
+            .clipped()
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+
+            HStack(spacing: 8) {
+                SettingsSizeSlider(parameter: .cornerRadius, preferences: preferences)
+                    .frame(height: 18)
+                Text(radius == 0 ? "无" : "\(radius) px")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 48, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.vertical, 6)
     }
 
     private var appearance: some View {
@@ -224,7 +277,7 @@ struct KikiSettings: View {
             }
             Section("使用帮助") {
                 Text("按 \(state.shortcut.displayName) 开始截图，单击选择窗口或拖动框选。")
-                Text("选择标注工具后在选区内标注。按回车复制，或按 ⌘S 保存 PNG。")
+                Text("选择标注工具后在选区内标注。按回车复制，或按 ⌘S 保存截图。")
                 Button("查看编辑快捷键") { open(.shortcuts) }
             }
         }

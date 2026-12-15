@@ -25,6 +25,7 @@ struct PreferencesTests {
             $0.screenshot.showsHints = false
             $0.screenshot.penWidth = 31
             $0.screenshot.color = 0x007AFF
+            $0.screenshot.setCornerRadius(79)
         }
         await store.flush()
         #expect(store.status == .saved)
@@ -41,6 +42,54 @@ struct PreferencesTests {
         #expect(reopened.values.saveDirectory == destination)
         let persisted = try await file.read()
         #expect(persisted == .loaded(reopened.values))
+    }
+
+    @Test func legacyOutputPreferencesLoadAndDefaultJPEGClearsTheRadiusOnDisk() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PreferencesFile(directory: directory)
+        let path = try await file.prepareDirectory().appending(path: "preferences.json")
+        let legacy = """
+        {"version":1,"appearance":"dark","lastPane":"capture","screenshot":{
+          "tools":15,"showsHints":true,"color":16726848,"rectangleWidth":8,
+          "arrowWidth":11,"penWidth":14,"textSize":36
+        }}
+        """
+        try Data(legacy.utf8).write(to: path)
+        let store = PreferencesStore(storage: file)
+        await store.load()
+        #expect(store.status == .saved)
+        #expect(store.values.screenshot.outputFormat == .png)
+        #expect(store.values.screenshot.cornerRadius == 0)
+        #expect(store.values.screenshot.rectangleWidth == 8)
+
+        let slider = SettingsSizeSlider.Control(parameter: .cornerRadius, preferences: store)
+        #expect(slider.minValue == 0 && slider.maxValue == 256)
+        slider.doubleValue = 128
+        slider.sizeChanged(slider)
+        await store.flush()
+        #expect(store.values.screenshot.cornerRadius == 128)
+        #expect(try await file.read() == .loaded(store.values))
+
+        store.update { $0.screenshot.setOutputFormat(.jpeg) }
+        slider.sizeChanged(slider)
+        await store.flush()
+        let reopened = PreferencesStore(storage: file)
+        await reopened.load()
+        #expect(reopened.values.screenshot.outputFormat == .jpeg)
+        #expect(reopened.values.screenshot.cornerRadius == 0)
+        #expect(reopened.values.appearance == .dark)
+        reopened.update { $0.screenshot.setOutputFormat(.png) }
+        await reopened.flush()
+        #expect(reopened.values.screenshot.outputFormat == .png && reopened.values.screenshot.cornerRadius == 0)
+        #expect(try await file.read() == .loaded(reopened.values))
+    }
+
+    @Test func changingSaveFormatOnlyReplacesRecognizedImageSuffixes() {
+        #expect(ScreenshotFormat.jpeg.fileName(for: "截图.png") == "截图.jpeg")
+        #expect(ScreenshotFormat.png.fileName(for: "截图.JPEG") == "截图.png")
+        #expect(ScreenshotFormat.jpeg.fileName(for: "截图.v2") == "截图.v2.jpeg")
+        #expect(!ScreenshotFormat.jpeg.matchesFileExtension(of: URL(fileURLWithPath: "/tmp/截图.jpg")))
     }
 
     @Test func damagedPreferencesAreKeptAndFutureFilesAreNeverReplaced() async throws {
@@ -188,7 +237,7 @@ struct PreferencesTests {
         let store = PreferencesStore(storage: storage)
         await store.load()
         let tools = DrawingTool.allCases
-        let sliders = tools.map { SettingsSizeSlider.Control(tool: $0, preferences: store) }
+        let sliders = tools.map { SettingsSizeSlider.Control(parameter: .annotation($0), preferences: store) }
         var expected = [3, 3, 3, 24]
 
         for (index, value) in [6, 16, 21, 91].enumerated() {

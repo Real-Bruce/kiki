@@ -141,7 +141,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 9, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 10, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -323,8 +323,8 @@ final class CaptureExport: @unchecked Sendable {
     init(owning handle: OpaquePointer) { self.handle = handle }
     deinit { kiki_export_release(handle) }
 
-    func encode() throws -> CapturePNG {
-        try render().encodePNG()
+    func encode(format: ScreenshotFormat = .png, cornerRadius: UInt16 = 0) throws -> EncodedScreenshot {
+        try render(cornerRadius: cornerRadius).encode(format: format)
     }
 
     func render(cornerRadius: UInt16 = 0) throws -> CGImage {
@@ -336,24 +336,25 @@ final class CaptureExport: @unchecked Sendable {
 }
 
 extension CGImage {
-    func encodePNG() throws -> CapturePNG {
-        var png: OpaquePointer?
-        try EngineFailure.check(kiki_image_encode_png(self, &png))
-        guard let png else { throw EngineFailure.failed }
-        return CapturePNG(owning: png)
+    func encode(format: ScreenshotFormat = .png) throws -> EncodedScreenshot {
+        let formatID = UInt32(format == .png ? KIKI_FORMAT_PNG : KIKI_FORMAT_JPEG)
+        var encoded: OpaquePointer?
+        try EngineFailure.check(kiki_image_encode(self, formatID, &encoded))
+        guard let encoded else { throw EngineFailure.failed }
+        return EncodedScreenshot(owning: encoded)
     }
 }
 
-final class CapturePNG: @unchecked Sendable {
+final class EncodedScreenshot: @unchecked Sendable {
     private let handle: OpaquePointer
     init(owning handle: OpaquePointer) { self.handle = handle }
-    deinit { kiki_png_release(handle) }
+    deinit { kiki_encoded_image_release(handle) }
 
     func save(to path: String) throws {
         let bytes = Array(path.utf8)
-        let status = bytes.withUnsafeBufferPointer { kiki_png_save(handle, $0.baseAddress, $0.count) }
+        let status = bytes.withUnsafeBufferPointer { kiki_encoded_image_save(handle, $0.baseAddress, $0.count) }
         try EngineFailure.check(status)
     }
 
-    @MainActor func publish() throws { try EngineFailure.check(kiki_png_publish(handle)) }
+    @MainActor func publish() throws { try EngineFailure.check(kiki_encoded_image_publish(handle)) }
 }
