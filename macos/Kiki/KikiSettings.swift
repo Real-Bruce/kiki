@@ -176,7 +176,7 @@ struct KikiSettings: View {
                         sizeSlider("文字字号", value: Binding(
                             get: { Double(preferences.values.screenshot.textSize) },
                             set: { value in preferences.update { $0.screenshot.textSize = UInt16(value.rounded()) } }
-                        ), range: 8...256)
+                        ), parameter: .text)
                     }
                 }
             }
@@ -191,15 +191,22 @@ struct KikiSettings: View {
         sizeSlider(name, value: Binding(
             get: { Double(preferences.values.screenshot[width: tool]) },
             set: { value in preferences.update { $0.screenshot[width: tool] = UInt8(value.rounded()) } }
-        ), range: 1...64)
+        ), parameter: .stroke)
     }
 
-    private func sizeSlider(_ name: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+    private func sizeSlider(_ name: String, value: Binding<Double>, parameter: AnnotationSize) -> some View {
         LabeledContent(name) {
             HStack(spacing: 8) {
-                Slider(value: value, in: range)
+                Slider(value: value, in: parameter.sliderRange)
                     .controlSize(.small)
                     .frame(maxWidth: 190)
+                    .background {
+                        SliderScroll(enabled: preferences.canEdit) { scroll, delta, precise in
+                            let current = Int(value.wrappedValue)
+                            let next = scroll.adjust(current, within: parameter.range, delta: delta, precise: precise)
+                            if next != current { value.wrappedValue = Double(next) }
+                        }
+                    }
                     .accessibilityLabel(name)
                     .accessibilityValue("\(Int(value.wrappedValue)) 像素")
                 Text("\(Int(value.wrappedValue)) px")

@@ -528,7 +528,7 @@ struct CaptureTests {
         }
         let redPixels = try exportedInk { r, g, b, a in r > 230 && g < 90 && b < 100 && a == 255 }
         #expect(redPixels > 50)
-        model.setTextSize(50)
+        #expect(model.submitSizeInput("50") == 50)
         model.setAnnotationColor(0xAF52DE)
         #expect(savedSize == 50 && savedColor == 0xAF52DE)
         #expect(model.textDraft?.id == draftID && input.string == "测试 ABC" && input.selectedRange() == range)
@@ -544,14 +544,47 @@ struct CaptureTests {
         let end = NSRange(location: input.string.utf16.count, length: 0)
         input.setMarkedText("ce", selectedRange: NSRange(location: 2, length: 0), replacementRange: end)
         try #require(input.hasMarkedText())
+        #expect(!model.canEditSize)
         let markedRange = input.markedRange()
         model.setTextSize(44)
         model.setAnnotationColor(0x007AFF)
         #expect(input.markedRange() == markedRange && input.resolvedText == nil)
         input.insertText("测", replacementRange: markedRange)
         #expect(input.resolvedText == "中文测")
+        #expect(model.canEditSize)
         #expect((input.textStorage?.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)?.pointSize == 22)
         #expect(input.insertionPointColor == NSColor(srgbRed: 0, green: 122.0 / 255, blue: 1, alpha: 1))
+    }
+
+    @Test func invalidNumericTextKeepsTheDraftAndNeverWritesDefaults() throws {
+        let (model, input) = try liveTextEditor("草稿")
+        let draftID = try #require(model.textDraft?.id)
+        var stored: [UInt16] = []
+        model.onTextSizeChanged = { stored.append($0) }
+        for invalid in ["", "7", "257", "2.5", "20px", " 20", "１２", "+24", String(repeating: "9", count: 40)] {
+            #expect(model.submitSizeInput(invalid) == 24)
+            #expect(model.outputMessage == AnnotationSize.text.invalidInput)
+        }
+        #expect(stored.isEmpty)
+        #expect(model.submitSizeInput("008") == 8)
+        #expect(model.submitSizeInput("256") == 256)
+        #expect(stored == [8, 256])
+        #expect(model.outputMessage == nil)
+        #expect(input.string == "草稿" && model.textDraft?.id == draftID)
+    }
+
+    @Test func scrollingAccumulatesTrackpadMovementAndClampsPerParameter() {
+        var scroll = PixelScroll()
+        let range = AnnotationSize.stroke.range
+        #expect(scroll.adjust(3, within: range, delta: 3, precise: true) == 3)
+        #expect(scroll.adjust(3, within: range, delta: 4, precise: true) == 3)
+        #expect(scroll.adjust(3, within: range, delta: 1, precise: true) == 4)
+        #expect(scroll.adjust(63, within: range, delta: 25, precise: true) == 64)
+        #expect(scroll.adjust(64, within: range, delta: -8, precise: true) == 63)
+        #expect(scroll.adjust(63, within: range, delta: 100, precise: false) == 64)
+        #expect(scroll.adjust(63, within: range, delta: -.infinity, precise: true) == 63)
+        #expect(scroll.adjust(9, within: AnnotationSize.text.range, delta: -300, precise: true) == 8)
+        #expect(scroll.adjust(255, within: AnnotationSize.text.range, delta: 50, precise: true) == 256)
     }
 
     @Test func textLimitCountsSurrogatePairsAndWindowsLineBreaksWithoutLosingDraft() throws {
@@ -664,9 +697,14 @@ struct CaptureTests {
         let preview = Canvas { context, _ in
             context.withCGContext { snapshot.drawText(of: item, in: $0) }
         }.frame(width: 440, height: 200)
-        let offscreen = try #require(ImageRenderer(content: preview).cgImage)
-        #expect(try pixelCount(offscreen, CGRect(x: 110, y: 50, width: 90, height: 27), where: red) > 40)
-        #expect(try pixelCount(offscreen, CGRect(x: 110, y: 125, width: 90, height: 50), where: red) == 0)
+        for (scheme, scale) in [(ColorScheme.light, CGFloat(1)), (.dark, 2)] {
+            let renderer = ImageRenderer(content: preview.environment(\.colorScheme, scheme))
+            renderer.scale = scale
+            let offscreen = try #require(renderer.cgImage)
+            let scaled = CGAffineTransform(scaleX: scale, y: scale)
+            #expect(try pixelCount(offscreen, CGRect(x: 110, y: 50, width: 90, height: 27).applying(scaled), where: red) > 40)
+            #expect(try pixelCount(offscreen, CGRect(x: 110, y: 125, width: 90, height: 50).applying(scaled), where: red) == 0)
+        }
 
         try engine.edit(session: session, action: KIKI_TEXT)
         let other = directory.appendingPathComponent("无边框.png")

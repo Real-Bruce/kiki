@@ -287,11 +287,19 @@ private final class FreezeWindow: NSWindow {
     var onSpace: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
     var allowsTextFocus: (() -> Bool)?
+    private var parameterEditor: NSTextView? {
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+        return editor
+    }
+
     override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
         else { return super.performKeyEquivalent(with: event) }
+        if let parameterEditor, action != .save || parameterEditor.hasMarkedText() {
+            return super.performKeyEquivalent(with: event)
+        }
         if isEditingText?() == true,
            action != .save || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
             return super.performKeyEquivalent(with: event)
@@ -301,7 +309,7 @@ private final class FreezeWindow: NSWindow {
     }
 
     override func keyDown(with event: NSEvent) {
-        if isEditingText?() == true { super.keyDown(with: event); return }
+        if isEditingText?() == true || parameterEditor != nil { super.keyDown(with: event); return }
         if event.keyCode == 49 {
             onSpace?(true)
         } else if let action = CaptureAction.keyboardAction(event) {
@@ -312,11 +320,15 @@ private final class FreezeWindow: NSWindow {
     }
 
     override func keyUp(with event: NSEvent) {
-        if event.keyCode == 49, isEditingText?() != true { onSpace?(false) } else { super.keyUp(with: event) }
+        if event.keyCode == 49 {
+            onSpace?(false)
+            if isEditingText?() != true && parameterEditor == nil { return }
+        }
+        super.keyUp(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if isEditingText?() != true || !(firstResponder is CaptureTextView) { onAction?(.cancel) }
+        if parameterEditor == nil, !(firstResponder is CaptureTextView) { onAction?(.cancel) }
     }
 }
 

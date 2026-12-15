@@ -48,8 +48,8 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     }
 
     var valid: Bool {
-        tools <= 15 && color <= 0xFFFFFF && (8...256).contains(textSize)
-            && [rectangleWidth, arrowWidth, penWidth].allSatisfy { (1...64).contains($0) }
+        tools <= 15 && color <= 0xFFFFFF && AnnotationSize.text.range.contains(Int(textSize))
+            && [rectangleWidth, arrowWidth, penWidth].allSatisfy { AnnotationSize.stroke.range.contains(Int($0)) }
     }
 }
 
