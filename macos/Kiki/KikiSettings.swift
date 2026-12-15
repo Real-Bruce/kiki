@@ -115,10 +115,16 @@ struct KikiSettings: View {
             Section("编辑快捷键") {
                 LabeledContent("复制截图", value: "回车")
                 LabeledContent("保存截图", value: "⌘S")
+                LabeledContent("创建贴图", value: "⇧⌘P")
                 LabeledContent("撤销 / 重做", value: "⌘Z / ⇧⌘Z")
                 LabeledContent("移动选区", value: "按住空格拖动")
                 LabeledContent("选择当前屏幕", value: "F")
                 LabeledContent("取消当前操作", value: "Esc")
+            }
+            Section("贴图快捷键") {
+                LabeledContent("复制 / 保存", value: "⌘C / ⌘S")
+                LabeledContent("恢复原始比例", value: "⌘0")
+                LabeledContent("关闭当前贴图", value: "Esc / ⌘W")
             }
         }
     }
@@ -326,7 +332,7 @@ private struct ToolbarPreview: View {
         let actions = CaptureAction.toolbar(for: preferences)
         HStack(spacing: 3) {
             ForEach(actions, id: \.self) { action in
-                if action == .save || action == .cancel || (action == .undo && actions.first != .undo) {
+                if action == .pin || action == .cancel || (action == .undo && actions.first != .undo) {
                     Divider().frame(height: 13).padding(.horizontal, 2)
                 }
                 CaptureActionIcon(action: action)

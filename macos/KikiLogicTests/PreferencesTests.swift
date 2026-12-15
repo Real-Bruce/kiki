@@ -14,7 +14,7 @@ struct PreferencesTests {
         let store = PreferencesStore(storage: file)
         await store.load()
         #expect(store.values == KikiPreferences())
-        #expect(CaptureAction.toolbar(for: store.values.screenshot).count == 8)
+        #expect(CaptureAction.toolbar(for: store.values.screenshot).count == 9)
 
         let destination = directory.appending(path: "截图归档", directoryHint: .isDirectory).path
         store.update {
@@ -33,7 +33,7 @@ struct PreferencesTests {
         let reopened = PreferencesStore(storage: PreferencesFile(directory: directory))
         await reopened.load()
         #expect(reopened.values == store.values)
-        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) == [.undo, .save, .copy, .cancel])
+        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) == [.undo, .pin, .save, .copy, .cancel])
         reopened.resetScreenshot()
         await reopened.flush()
         #expect(reopened.values.screenshot == ScreenshotPreferences())
@@ -196,7 +196,7 @@ struct PreferencesTests {
                                        preferences: preferences)
         model.onStrokeWidthChanged = { tool, width in store.setScreenshotSize(Int(width), for: tool) }
         model.onAnnotationColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
-        #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
+        #expect(model.toolbarActions == [.pen, .undo, .pin, .save, .copy, .cancel])
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
         model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
         model.perform(.pen)
@@ -227,7 +227,7 @@ struct PreferencesTests {
         #expect(store.values.screenshot.color == 0x34C759)
         store.resetScreenshot()
         #expect(model.annotations?.items.first?.width == 23)
-        #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
+        #expect(model.toolbarActions == [.pen, .undo, .pin, .save, .copy, .cancel])
         #expect(throws: EngineFailure.busy) { try engine.applyCapturePreferences(session: session, store.values.screenshot) }
         await store.flush()
     }

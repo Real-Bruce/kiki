@@ -8,7 +8,7 @@ struct KikiApp: App {
 
     var body: some Scene {
         MenuBarExtra("kiki", systemImage: "pawprint.fill") {
-            KikiMenu(delegate: delegate, state: delegate.state)
+            KikiMenu(delegate: delegate, state: delegate.state, pins: delegate.pins)
         }
         .menuBarExtraStyle(.menu)
     }
@@ -17,6 +17,7 @@ struct KikiApp: App {
 private struct KikiMenu: View {
     let delegate: KikiDelegate
     @ObservedObject var state: CaptureState
+    @ObservedObject var pins: PinnedImages
 
     var body: some View {
         Button("开始截图") { delegate.startCapture() }
@@ -26,6 +27,7 @@ private struct KikiMenu: View {
             Text("截图快捷键 \(state.shortcut.displayName)")
         }
         Divider()
+        Button("关闭全部贴图") { pins.closeAll() }.disabled(pins.isEmpty)
         Button("设置…") { delegate.showSettings() }
             .keyboardShortcut(",")
         Divider()
@@ -39,6 +41,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     private static weak var active: KikiDelegate?
     let state = CaptureState(engine: try? RustEngineClient())
     let preferences = PreferencesStore()
+    let pins = PinnedImages()
     private var settingsWindow: NSWindow?
     private var captureWindows: [UInt32: FreezeWindow] = [:]
     private var editor: CaptureEditorModel?
@@ -94,6 +97,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Self.active = nil
         dismissCapture(restoreFocus: false)
+        pins.closeAll()
         state.shutDown()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
@@ -212,11 +216,28 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             dismissCapture()
         }
         model.chooseSaveDestination = { [weak self, weak model] in
-            guard let self, let model else { return nil }
-            return await chooseSaveDestination(for: model.controlDisplay, defaultFormat: model.preferences.outputFormat)
+            guard let self, let model,
+                  let parent = captureWindows[model.controlDisplay] ?? captureWindows.values.first else { return nil }
+            return await chooseSaveDestination(for: parent, defaultFormat: model.preferences.outputFormat)
         }
         model.onSaved = { [weak self] directory in
             self?.preferences.update { $0.saveDirectory = directory.path }
+        }
+        model.onPin = { [weak self, weak model] image in
+            guard let self, let model, editor === model, let selection = model.selection,
+                  let screen = captureWindows[model.controlDisplay]?.screen,
+                  let source = frames.first(where: { $0.displayID == model.controlDisplay }) else {
+                throw EngineFailure.stale
+            }
+            let placement = selection.intersection(source.bounds)
+            guard !placement.isEmpty else { throw EngineFailure.invalid }
+            let center = CGPoint(x: placement.midX, y: mainTop - placement.midY)
+            try pins.show(image, centeredAt: center, on: screen, chooseDestination: { [weak self] parent in
+                guard let self else { return nil }
+                return await chooseSaveDestination(for: parent, defaultFormat: preferences.values.screenshot.outputFormat)
+            }, onSaved: { [weak self] directory in
+                self?.preferences.update { $0.saveDirectory = directory.path }
+            })
         }
         model.onStrokeWidthChanged = { [weak self] tool, width in
             self?.preferences.setScreenshotSize(Int(width), for: tool)
@@ -234,10 +255,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.hover(at: CGPoint(x: initialPointer.x, y: mainTop - initialPointer.y), display: initialDisplay)
     }
 
-    private func chooseSaveDestination(for display: UInt32, defaultFormat: ScreenshotFormat) async
+    private func chooseSaveDestination(for parent: NSWindow, defaultFormat: ScreenshotFormat) async
         -> ScreenshotSaveDestination? {
-        guard let overlay = captureWindows[display] ?? captureWindows.values.first else { return nil }
-        overlay.makeKeyAndOrderFront(nil)
+        parent.makeKeyAndOrderFront(nil)
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.canSelectHiddenExtension = false
@@ -250,7 +270,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         formatter.dateFormat = "yyyyMMdd_HHmmss"
         let options = SavePanelFormat(panel: panel, format: defaultFormat)
         options.configure(fileName: "kiki_\(formatter.string(from: Date()))")
-        let response = await panel.beginSheetModal(for: overlay)
+        let response = await panel.beginSheetModal(for: parent)
         guard response == .OK, let url = panel.url else { return nil }
         return ScreenshotSaveDestination(url: url, format: options.format)
     }
@@ -342,7 +362,7 @@ private final class FreezeWindow: NSWindow {
         guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
         else { return super.performKeyEquivalent(with: event) }
         if isEditingText?() == true,
-           action != .save || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
+           (action != .save && action != .pin) || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
             return super.performKeyEquivalent(with: event)
         }
         if !event.isARepeat { onAction?(action) }

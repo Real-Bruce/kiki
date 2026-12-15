@@ -3,9 +3,9 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case rectangle, arrow, pen, text, undo, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .undo, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
         toolbar.filter { $0.drawingTool.map(preferences.includes) ?? true }
@@ -38,6 +38,7 @@ enum CaptureAction {
         case .pen: return "画笔"
         case .text: return "文字"
         case .undo: return "撤销（⌘Z）"
+        case .pin: return "贴图（⇧⌘P）"
         case .save: return "保存（⌘S）"
         case .copy: return "复制（回车）"
         case .cancel: return "取消（Esc）"
@@ -54,6 +55,7 @@ enum CaptureAction {
         case .pen: return "scribble"
         case .text: return nil
         case .undo: return "arrow.uturn.backward"
+        case .pin: return "pin"
         case .save: return "square.and.arrow.down"
         case .copy: return "square.on.square"
         case .cancel: return "xmark"
@@ -74,6 +76,7 @@ enum CaptureAction {
         switch (flags, event.charactersIgnoringModifiers?.lowercased()) {
         case ([], "f"): return .fullScreen
         case (.command, "s"): return .save
+        case ([.command, .shift], "p"): return .pin
         case (.command, "z"): return .undo
         case ([.command, .shift], "z"): return .redo
         default: return nil
@@ -114,6 +117,7 @@ final class CaptureEditorModel: ObservableObject {
     private var hoverDisplay: UInt32?
     var moveSelection = false
     var chooseSaveDestination: (() async -> ScreenshotSaveDestination?)?
+    var onPin: ((CGImage) throws -> Void)?
     var onClose: (() -> Void)?
     var onBusyChange: ((Bool) -> Void)?
     var onSaved: ((URL) -> Void)?
@@ -315,7 +319,7 @@ final class CaptureEditorModel: ObservableObject {
             return
         }
         guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
-        if action == .copy || action == .save {
+        if action == .copy || action == .save || action == .pin {
             if layout.width != 0 { startOutput(action) }
             else if selection != nil { outputMessage = "选区需要包含屏幕画面。" }
             return
@@ -381,7 +385,11 @@ final class CaptureEditorModel: ObservableObject {
                     destination = nil
                 }
                 try Task.checkCancellation()
-                outputMessage = action == .save ? "正在保存…" : "正在复制…"
+                switch action {
+                case .pin: outputMessage = "正在创建贴图…"
+                case .save: outputMessage = "正在保存…"
+                default: outputMessage = "正在复制…"
+                }
                 let export: CaptureExport
                 do {
                     export = try engine.export(session: session, draftText: draftText)
@@ -390,14 +398,21 @@ final class CaptureEditorModel: ObservableObject {
                     return
                 }
                 let cornerRadius = preferences.cornerRadius
-                let encoded = try await Task.detached(priority: .userInitiated) {
-                    let encoded = try export.encode(format: destination?.format ?? .png, cornerRadius: cornerRadius)
-                    if let destination { try encoded.save(to: destination.url.path) }
-                    return encoded
-                }.value
-                try Task.checkCancellation()
-                if let destination { onSaved?(destination.url.deletingLastPathComponent()) }
-                else { try encoded.publish() }
+                if action == .pin {
+                    guard let onPin else { throw EngineFailure.failed }
+                    let image = try await Task.detached(priority: .userInitiated) {
+                        try export.render(cornerRadius: cornerRadius)
+                    }.value
+                    try Task.checkCancellation()
+                    try onPin(image)
+                } else {
+                    let clipboard = try await Task.detached(priority: .userInitiated) {
+                        try export.render(cornerRadius: cornerRadius).prepareOutput(to: destination)
+                    }.value
+                    try Task.checkCancellation()
+                    try clipboard?.publish()
+                    if let destination { onSaved?(destination.url.deletingLastPathComponent()) }
+                }
                 completed = true
                 onClose?()
             } catch is CancellationError {
@@ -405,7 +420,11 @@ final class CaptureEditorModel: ObservableObject {
             } catch EngineFailure.tooLarge {
                 outputMessage = "选区太大，请缩小后重试。"
             } catch {
-                outputMessage = action == .save ? "保存失败，可重试或选择其他位置。" : "复制失败，请重试。"
+                switch action {
+                case .pin: outputMessage = "贴图创建失败，请重试。"
+                case .save: outputMessage = "保存失败，可重试或选择其他位置。"
+                default: outputMessage = "复制失败，请重试。"
+                }
             }
         }
     }
@@ -529,7 +548,7 @@ struct CaptureEditor: View {
     private var toolbarView: some View {
         HStack(spacing: 2) {
             ForEach(model.toolbarActions, id: \.self) { action in
-                if action == .save || action == .cancel || (action == .undo && model.toolbarActions.first != .undo) {
+                if action == .pin || action == .cancel || (action == .undo && model.toolbarActions.first != .undo) {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {

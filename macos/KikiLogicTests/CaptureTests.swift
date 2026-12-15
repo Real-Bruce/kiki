@@ -830,6 +830,81 @@ struct CaptureTests {
         } > 40)
     }
 
+    @Test func failedPinKeepsTheDraftAndRetryExportsOriginalPixelsAfterCaptureCloses() async throws {
+        var preferences = ScreenshotPreferences()
+        preferences.setCornerRadius(79)
+        let (model, input) = try liveTextEditor("贴图上的中文", preferences: preferences)
+        let draft = try #require(model.textDraft)
+        var didClose = false
+        model.onClose = { didClose = true }
+        model.onPin = { _ in throw EngineFailure.failed }
+        model.perform(.pin)
+        try await waitForOutput(model)
+        #expect(model.outputMessage?.contains("贴图") == true)
+        #expect(!didClose)
+        #expect(model.textDraft?.id == draft.id)
+        #expect(model.annotations?.items.isEmpty == true)
+        #expect(input.string == "贴图上的中文")
+
+        var pinned: CGImage?
+        model.onPin = { pinned = $0 }
+        model.perform(.pin)
+        try await waitForOutput(model)
+        #expect(didClose)
+        let expected = try #require(pinned)
+        model.engine.close()
+
+        let window = PinnedImageLayout(pixels: CGSize(width: expected.width, height: expected.height),
+                                       backingScale: 2, visible: CGSize(width: 1200, height: 720), requestedZoom: 2)
+        #expect(window.imageSize == CGSize(width: expected.width, height: expected.height))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("贴图.png")
+        let saved = try expected.prepareOutput(to: ScreenshotSaveDestination(url: file, format: .png))
+        #expect(saved == nil)
+        let image = try decode(Data(contentsOf: file))
+        #expect(image.width == expected.width && image.height == expected.height)
+        #expect(try rgba(image, x: 0, y: 0) == [0, 0, 0, 0])
+        #expect(try pixelCount(image, CGRect(x: 85, y: 45, width: 195, height: 65)) { r, g, b, _ in
+            r > 230 && g < 90 && b < 100
+        } > 40)
+        let copyFile = folder.appendingPathComponent("复制数据.png")
+        let clipboard = try #require(expected.prepareOutput(to: nil))
+        try clipboard.save(to: copyFile.path)
+        #expect(try Data(contentsOf: copyFile) == Data(contentsOf: file))
+
+        let jpeg = folder.appendingPathComponent("贴图.jpeg")
+        _ = try expected.prepareOutput(to: ScreenshotSaveDestination(url: jpeg, format: .jpeg))
+        let jpegImage = try decode(Data(contentsOf: jpeg))
+        #expect(jpegImage.width == image.width && jpegImage.height == image.height)
+        #expect(try rgba(jpegImage, x: 0, y: 0) == [255, 255, 255, 255])
+    }
+
+    @Test func pinZoomKeepsThePointerAnchorAndAdaptsToDisplayScale() {
+        let visible = CGRect(x: -1600, y: -50, width: 1600, height: 900)
+        let pixels = CGSize(width: 800, height: 600)
+        let retina = PinnedImageLayout(pixels: pixels, backingScale: 2, visible: visible.size)
+        #expect(retina.zoom == 1)
+        #expect(retina.imageSize == CGSize(width: 400, height: 300))
+        let oldFrame = retina.frame(centeredAt: CGPoint(x: -800, y: 400), inside: visible)
+        let anchor = CGPoint(x: oldFrame.minX + 140, y: oldFrame.minY + 100)
+        let zoomed = PinnedImageLayout(pixels: pixels, backingScale: 2, visible: visible.size, requestedZoom: 2)
+        let newFrame = zoomed.frame(after: retina, from: oldFrame, around: anchor, in: visible)
+        #expect(anchor.x - newFrame.minX == 280)
+        #expect(anchor.y - newFrame.minY == 200)
+
+        let standard = PinnedImageLayout(pixels: pixels, backingScale: 1, visible: visible.size, requestedZoom: 1)
+        #expect(standard.imageSize == pixels)
+        let tiny = PinnedImageLayout(pixels: CGSize(width: 1, height: 1), backingScale: 2, visible: visible.size)
+        #expect(tiny.imageSize == CGSize(width: 0.5, height: 0.5))
+        #expect(tiny.windowSize == CGSize(width: 108, height: 40))
+        let large = PinnedImageLayout(pixels: CGSize(width: 16384, height: 8192), backingScale: 2,
+                                      visible: visible.size, requestedZoom: 4)
+        #expect(large.zoom == 0.5)
+        #expect(large.imageSize == CGSize(width: 4096, height: 2048))
+    }
+
     @Test func exportedTextUsesNativeGlyphsAndLeavesPhysicalGapAndEditControlsOut() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginMixedFixture(withGap: true)

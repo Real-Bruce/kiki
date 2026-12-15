@@ -336,6 +336,13 @@ final class CaptureExport: @unchecked Sendable {
 }
 
 extension CGImage {
+    func prepareOutput(to destination: ScreenshotSaveDestination?) throws -> EncodedScreenshot? {
+        guard let destination else { return try encode() }
+        let encoded = try encode(format: destination.format)
+        try encoded.save(to: destination.url.path)
+        return nil
+    }
+
     func encode(format: ScreenshotFormat = .png) throws -> EncodedScreenshot {
         let formatID = UInt32(format == .png ? KIKI_FORMAT_PNG : KIKI_FORMAT_JPEG)
         var encoded: OpaquePointer?
