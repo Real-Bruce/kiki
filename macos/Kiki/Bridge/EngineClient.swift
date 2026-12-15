@@ -74,6 +74,10 @@ struct CaptureTextDraft {
 }
 
 final class CaptureFrame {
+    private static let bitmapInfo = CGBitmapInfo.byteOrder32Little.union(
+        CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+    )
+
     let width: Int
     let height: Int
     let rowBytes: Int
@@ -83,6 +87,7 @@ final class CaptureFrame {
     private let handle: OpaquePointer
     private let bytes: UnsafePointer<UInt8>
     private let length: Int
+    @MainActor private var mosaicThumbnails: [(tileWidth: Int, tileHeight: Int, preview: MosaicPreview)] = []
 
     init(owning handle: OpaquePointer) throws {
         var view = KikiFrameView()
@@ -116,12 +121,57 @@ final class CaptureFrame {
             owner.release()
             return nil
         }
-        let bitmapInfo = CGBitmapInfo.byteOrder32Little.union(
-            CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
-        )
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                       bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: bitmapInfo,
+                       bytesPerRow: rowBytes, space: colorSpace, bitmapInfo: Self.bitmapInfo,
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    @MainActor
+    func mosaicThumbnail(grain: Double, outputScale: CGSize) -> MosaicPreview? {
+        let nativeX = Double(width) / bounds.width
+        let nativeY = Double(height) / bounds.height
+        // Bound the thumbnail work even on Retina screens at the smallest grain size.
+        let limit = 256
+        let tileWidth = max((width + limit - 1) / limit, Int((grain * nativeX / outputScale.width).rounded()))
+        let tileHeight = max((height + limit - 1) / limit, Int((grain * nativeY / outputScale.height).rounded()))
+        if let cached = mosaicThumbnails.first(where: { $0.tileWidth == tileWidth && $0.tileHeight == tileHeight }) {
+            return cached.preview
+        }
+
+        let columns = (width + tileWidth - 1) / tileWidth
+        let rows = (height + tileHeight - 1) / tileHeight
+        let stride = columns * 4
+        var pixels = [UInt8](repeating: 0, count: rows * stride)
+        for row in 0..<rows {
+            let y = row * tileHeight
+            let visibleHeight = min(tileHeight, height - y)
+            let upper = (y + visibleHeight / 4) * rowBytes
+            let lower = (y + visibleHeight - 1 - visibleHeight / 4) * rowBytes
+            for column in 0..<columns {
+                let x = column * tileWidth
+                let visibleWidth = min(tileWidth, width - x)
+                let left = (x + visibleWidth / 4) * 4
+                let right = (x + visibleWidth - 1 - visibleWidth / 4) * 4
+                let destination = row * stride + column * 4
+                // Four samples approximate each tile; the frozen channels are premultiplied BGRA.
+                for channel in 0..<4 {
+                    let sum = Int(bytes[upper + left + channel]) + Int(bytes[upper + right + channel])
+                        + Int(bytes[lower + left + channel]) + Int(bytes[lower + right + channel])
+                    pixels[destination + channel] = UInt8((sum + 2) / 4)
+                }
+            }
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: stride, space: space, bitmapInfo: Self.bitmapInfo, provider: provider,
+                decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        // The last row and column are clipped by the display canvas instead of shrinking every tile.
+        let preview = MosaicPreview(image: image, bounds: CGRect(x: 0, y: 0,
+            width: Double(columns * tileWidth) / nativeX, height: Double(rows * tileHeight) / nativeY))
+        if mosaicThumbnails.count == 8 { mosaicThumbnails.removeFirst() }
+        mosaicThumbnails.append((tileWidth, tileHeight, preview))
+        return preview
     }
 }
 

@@ -1091,6 +1091,49 @@ struct CaptureTests {
         #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
     }
 
+    @Test func movingAndResizingMosaicShowsPixelationBeforeTheExactPreviewArrives() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        let frame = try #require(frames.first)
+        let frozen = try #require(frame.makeImage())
+        var preferences = ScreenshotPreferences()
+        preferences.set(.mosaic, enabled: true)
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: preferences, outputTasks: OutputTasks())
+        defer { model.invalidate() }
+        model.perform(.fullScreen)
+        model.perform(.mosaic)
+        let editor = CaptureEditor(model: model, image: frozen, frame: frame, safeArea: frame.bounds)
+
+        func sampleDrag(_ x: Int, _ y: Int) throws -> CGImage {
+            #expect(model.mosaicPreview == nil)
+            let renderer = ImageRenderer(content: editor.canvas(colorScheme: .light))
+            let drawn = try #require(renderer.cgImage)
+            let first = try rgba(drawn, x: x, y: y)
+            let second = try rgba(drawn, x: x + 1, y: y)
+            #expect(first.first == 100 && first.last == 255)
+            #expect(first == second)
+            return drawn
+        }
+
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 14, y: 15))
+        model.drag(KIKI_DRAG_UPDATE, point: CGPoint(x: 42, y: 39))
+        _ = try sampleDrag(18, 19)
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 42, y: 39))
+
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 28, y: 27))
+        model.drag(KIKI_DRAG_UPDATE, point: CGPoint(x: 64, y: 46))
+        let moved = try sampleDrag(55, 41)
+        #expect(try rgba(moved, x: 19, y: 19) == [100, 19, 19, 255])
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 64, y: 46))
+
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 78, y: 58))
+        model.drag(KIKI_DRAG_UPDATE, point: CGPoint(x: 92, y: 74))
+        _ = try sampleDrag(86, 64)
+    }
+
     @Test func overlappingMosaicsReadFrozenPixelsAndStayBelowInkInPNG() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture(width: 100, height: 90)

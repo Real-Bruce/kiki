@@ -136,7 +136,7 @@ final class OutputTasks {
     }
 }
 
-private struct MosaicRegion: Equatable {
+fileprivate struct MosaicRegion: Equatable {
     let bounds: CGRect
     let size: Double
 }
@@ -180,6 +180,7 @@ final class CaptureEditorModel: ObservableObject {
     private var outputTask: Task<Void, Never>?
     private var mosaicTask: Task<Void, Never>?
     private var mosaicKey: MosaicRenderKey?
+    private var mosaicRenderRequested = false
     private var pendingMosaic: (MosaicRenderKey, CaptureExport)?
     private var mosaicScroll = PixelScroll()
     private weak var textInput: CaptureTextView?
@@ -206,7 +207,8 @@ final class CaptureEditorModel: ObservableObject {
         case .mosaic: return mosaicSize
         }
     }
-    var mosaicBounds: [CGRect] { mosaicKey?.regions.map(\.bounds) ?? [] }
+    fileprivate var mosaicRegions: [MosaicRegion] { mosaicKey?.regions ?? [] }
+    var mosaicBounds: [CGRect] { mosaicRegions.map(\.bounds) }
 
     func selectionPath(on display: CGRect) -> Path? {
         guard let selection else { return nil }
@@ -346,14 +348,18 @@ final class CaptureEditorModel: ObservableObject {
         let key = MosaicRenderKey(origin: CGPoint(x: output.x, y: output.y),
             scale: CGSize(width: output.sx, height: output.sy),
             outputSize: CGSize(width: Int(output.width), height: Int(output.height)), regions: regions)
-        guard mosaicKey != key else { return }
-        mosaicKey = key
-        if mosaicPreview != nil { mosaicPreview = nil }
-        pendingMosaic = nil
-        guard !regions.isEmpty, let job = try? engine.mosaicPreview(session: session) else { return }
+        if mosaicKey != key {
+            mosaicKey = key
+            mosaicRenderRequested = false
+            if mosaicPreview != nil { mosaicPreview = nil }
+            pendingMosaic = nil
+        }
+        guard !mosaicRenderRequested, snapshot.flags & KIKI_DRAG_ACTIVE == 0,
+              !regions.isEmpty, let job = try? engine.mosaicPreview(session: session) else { return }
+        mosaicRenderRequested = true
         pendingMosaic = (key, job)
         guard mosaicTask == nil else { return }
-        // Keep one renderer and replace queued requests while the pointer moves.
+        // Resolve the final tile means after dragging, with at most one pending request.
         mosaicTask = outputTasks.start { [weak self] in
             defer { self?.mosaicTask = nil }
             while !Task.isCancelled, let (requested, job) = self?.pendingMosaic {
@@ -638,13 +644,13 @@ struct CaptureEditor: View {
         let accent = Color.kikiAccent(colorScheme)
         return ZStack(alignment: .topLeading) {
             let frozen = Image(decorative: image, scale: 1).resizable().interpolation(.none)
-            if model.mosaicBounds.isEmpty {
+            if model.mosaicRegions.isEmpty {
                 frozen.frame(width: frame.bounds.width, height: frame.bounds.height)
                     .accessibilityLabel("冻结的屏幕画面")
             }
             Canvas { context, size in
                 let canvas = CGRect(origin: .zero, size: size)
-                if !model.mosaicBounds.isEmpty { context.draw(frozen, in: canvas) }
+                if !model.mosaicRegions.isEmpty { context.draw(frozen, in: canvas) }
                 var mask = Path(canvas)
                 let selection = model.selection.map(localRect)
                 let selectedPath = model.selectionPath(on: frame.bounds)
@@ -795,20 +801,19 @@ struct CaptureEditor: View {
         var drawing = context
         drawing.clip(to: path)
         let origin = CGPoint(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
+        if model.mosaicPreview == nil {
+            drawMosaicThumbnails(drawing, origin: origin, scale: CGSize(width: layout.sx, height: layout.sy))
+        }
         drawing.translateBy(x: origin.x, y: origin.y)
         drawing.scaleBy(x: 1 / layout.sx, y: 1 / layout.sy)
-        if !model.mosaicBounds.isEmpty {
+        if let preview = model.mosaicPreview {
             let coverage = Path { path in
                 for bounds in model.mosaicBounds { path.addRect(bounds) }
             }
-            if let preview = model.mosaicPreview {
-                var background = drawing
-                background.clip(to: coverage)
-                background.blendMode = .copy
-                background.draw(Image(decorative: preview.image, scale: 1).interpolation(.none), in: preview.bounds)
-            } else {
-                drawing.fill(coverage, with: .color(.black))
-            }
+            var background = drawing
+            background.clip(to: coverage)
+            background.blendMode = .copy
+            background.draw(Image(decorative: preview.image, scale: 1).interpolation(.none), in: preview.bounds)
         }
         var grips = context
         grips.clip(to: Path(rect))
@@ -875,6 +880,21 @@ struct CaptureEditor: View {
                 : Path(roundedRect: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6), cornerRadius: 1)
             grips.fill(grip, with: .color(accent))
             grips.stroke(grip, with: .color(.white), lineWidth: 1)
+        }
+    }
+
+    private func drawMosaicThumbnails(_ context: GraphicsContext, origin: CGPoint, scale: CGSize) {
+        let display = CGRect(origin: .zero, size: frame.bounds.size)
+        let transform = CGAffineTransform(a: 1 / scale.width, b: 0, c: 0, d: 1 / scale.height,
+                                          tx: origin.x, ty: origin.y)
+        for region in model.mosaicRegions {
+            let visible = region.bounds.applying(transform).intersection(display)
+            guard !visible.isEmpty,
+                  let preview = frame.mosaicThumbnail(grain: region.size, outputScale: scale) else { continue }
+            var background = context
+            background.clip(to: Path(visible))
+            background.blendMode = .copy
+            background.draw(Image(decorative: preview.image, scale: 1).interpolation(.none), in: preview.bounds)
         }
     }
 
