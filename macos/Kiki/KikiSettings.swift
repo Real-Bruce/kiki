@@ -8,11 +8,10 @@ struct KikiSettings: View {
     let onStartCapture: () -> Void
     let onShortcut: (CaptureShortcut) -> Void
     @Environment(\.colorScheme) private var colorScheme
-    @State private var pane = SettingsPane.general
-    @State private var toolsExpanded = false
-    @State private var folderError = false
+    @StateObject private var windowState = SettingsWindowState()
 
     private var accent: Color { Color.kikiAccent(colorScheme) }
+    private var pane: SettingsPane { windowState.pane }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,9 +32,9 @@ struct KikiSettings: View {
             footer
         }
         .tint(accent)
-        .onChange(of: preferences.values.lastPane, initial: true) { _, saved in pane = saved }
+        .onChange(of: preferences.values.lastPane, initial: true) { _, saved in windowState.pane = saved }
         .onChange(of: state.statusMessage, initial: true) { _, message in
-            if message != nil { pane = .general }
+            if message != nil { windowState.pane = .general }
         }
     }
 
@@ -63,7 +62,7 @@ struct KikiSettings: View {
     }
 
     private func open(_ item: SettingsPane) {
-        pane = item
+        windowState.pane = item
         preferences.update { $0.lastPane = item }
     }
 
@@ -92,11 +91,11 @@ struct KikiSettings: View {
                     Task { @MainActor in
                         do {
                             let directory = try await preferences.prepareDirectory()
-                            folderError = !NSWorkspace.shared.open(directory)
-                        } catch { folderError = true }
+                            windowState.folderError = !NSWorkspace.shared.open(directory)
+                        } catch { windowState.folderError = true }
                     }
                 }
-                if folderError { Text("无法打开设置文件夹。").foregroundStyle(.secondary) }
+                if windowState.folderError { Text("无法打开设置文件夹。").foregroundStyle(.secondary) }
             }
         }
     }
@@ -128,7 +127,7 @@ struct KikiSettings: View {
         let screenshot = preferences.values.screenshot
         return Group {
             Section("工具条") {
-                DisclosureGroup(isExpanded: $toolsExpanded) {
+                DisclosureGroup(isExpanded: $windowState.toolsExpanded) {
                     ForEach(CaptureAction.toolbar.filter { $0.drawingTool != nil }, id: \.self) { action in
                         if let tool = action.drawingTool {
                             Toggle(isOn: Binding(
@@ -260,6 +259,12 @@ struct KikiSettings: View {
         .padding(.vertical, 8)
         .background(.bar)
     }
+}
+
+private final class SettingsWindowState: ObservableObject {
+    @Published var pane = SettingsPane.general
+    @Published var toolsExpanded = false
+    @Published var folderError = false
 }
 
 private struct ToolbarPreview: View {
