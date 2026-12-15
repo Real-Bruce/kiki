@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+struct TextToolIcon: View {
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 2, y: 5))
+            path.addLine(to: CGPoint(x: 2, y: 2))
+            path.addLine(to: CGPoint(x: 13, y: 2))
+            path.addLine(to: CGPoint(x: 13, y: 5))
+            path.move(to: CGPoint(x: 7.5, y: 2))
+            path.addLine(to: CGPoint(x: 7.5, y: 13))
+            path.move(to: CGPoint(x: 4.5, y: 13))
+            path.addLine(to: CGPoint(x: 10.5, y: 13))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+        .frame(width: 15, height: 15)
+    }
+}
+
 enum TextAnnotationKey: Equatable {
     case native, commit, cancel
 
@@ -17,7 +34,8 @@ enum TextAnnotationKey: Equatable {
 
 struct InlineCaptureText: NSViewRepresentable {
     let draft: CaptureTextDraft
-    let onCommit: (String) -> Void
+    let editable: Bool
+    let onFinish: () -> Void
     let onCancel: () -> Void
     let onReady: (CaptureTextView) -> Void
 
@@ -60,19 +78,21 @@ struct InlineCaptureText: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let input = scroll.documentView as? CaptureTextView else { return }
         // Keep AppKit's text storage, selection, and marked range intact during SwiftUI updates.
-        input.onCommit = onCommit
+        if input.isEditable != editable { input.isEditable = editable }
+        input.onFinish = onFinish
         input.onCancel = onCancel
         input.onReady = onReady
     }
 }
 
 final class CaptureTextView: NSTextView {
-    var onCommit: ((String) -> Void)?
+    var onFinish: (() -> Void)?
     var onCancel: (() -> Void)?
     var onReady: ((CaptureTextView) -> Void)?
     private let draftUndo = UndoManager()
 
     override var undoManager: UndoManager? { draftUndo }
+    var resolvedText: String? { hasMarkedText() ? nil : string }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -84,7 +104,7 @@ final class CaptureTextView: NSTextView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if action(event) == .commit {
-            if !event.isARepeat { onCommit?(string) }
+            if !event.isARepeat { onFinish?() }
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -92,7 +112,7 @@ final class CaptureTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         switch action(event) {
-        case .commit: if !event.isARepeat { onCommit?(string) }
+        case .commit: if !event.isARepeat { onFinish?() }
         case .cancel: if !event.isARepeat { onCancel?() }
         case .native: super.keyDown(with: event)
         }

@@ -89,6 +89,11 @@ typedef struct KikiTextDraft {
     uint32_t rgb;
 } KikiTextDraft;
 
+typedef struct KikiTextInput {
+    const uint8_t *bytes;
+    size_t length;
+} KikiTextInput;
+
 typedef void (*KikiHotkeyCallback)(void);
 
 uint32_t kiki_abi_version(void);
@@ -134,8 +139,10 @@ KikiStatus kiki_annotations_draw_text(const KikiAnnotations *snapshot, size_t in
 KikiStatus kiki_engine_text_draft(KikiEngine *engine, uint64_t session, KikiTextDraft *view);
 KikiStatus kiki_engine_commit_text(KikiEngine *engine, uint64_t session, const uint8_t *bytes, size_t length);
 
-// Export takes an immutable snapshot. Encoding and disk writing can run off the main thread.
-KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, KikiExport **export_job);
+// Export takes an immutable snapshot. With an active editor, supply the current UTF-8 text
+// (including an empty slice for empty text). Otherwise pass NULL. Encoding can run off-thread.
+KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, const KikiTextInput *text,
+    KikiExport **export_job);
 KikiStatus kiki_export_encode(const KikiExport *export_job, KikiPng **png);
 void kiki_export_release(KikiExport *export_job);
 void kiki_png_release(KikiPng *png);

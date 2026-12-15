@@ -27,6 +27,7 @@
 /* End PBXGroup section */
 
 /* Begin PBXBuildFile section */
+		70E7B27B4F6F49C486EF0013 /* KikiLogicTests CaptureEditor.swift */ = {isa = PBXBuildFile; fileRef = 70E7B27B4F6F49C486EF0001;};
 		70E7B27B4F6F49C486EF0011 /* Kiki TextInput.swift */ = {isa = PBXBuildFile; fileRef = 70E7B27B4F6F49C486EF0010;};
 		70E7B27B4F6F49C486EF0012 /* KikiLogicTests TextInput.swift */ = {isa = PBXBuildFile; fileRef = 70E7B27B4F6F49C486EF0010;};
 		D5886CB999EC1182130B29EF /* Kiki KikiApp.swift */ = {isa = PBXBuildFile; fileRef = D17965C125681515EC53AA7D;};
@@ -43,7 +44,7 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		88558EAA38364880B21945D5 /* Kiki Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (70E7B27B4F6F49C486EF0011, 70E7B27B4F6F49C486EF0002, D5886CB999EC1182130B29EF, 85CCF459069CEED25F3C79D5, E29BCE2D2BFF98BE6F5816FB, ABFB8DEF485A6B92169BFC30,); runOnlyForDeploymentPostprocessing = 0;};
-		4BEE8E30E5F3970E11967218 /* KikiLogicTests Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (70E7B27B4F6F49C486EF0012, 78575BD8001E9CA5400549CB, 3EC68D17B824E509D83972E8, 1412740A6577D8AC2D2C6662,); runOnlyForDeploymentPostprocessing = 0;};
+		4BEE8E30E5F3970E11967218 /* KikiLogicTests Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (70E7B27B4F6F49C486EF0013, 70E7B27B4F6F49C486EF0012, 78575BD8001E9CA5400549CB, 3EC68D17B824E509D83972E8, 1412740A6577D8AC2D2C6662,); runOnlyForDeploymentPostprocessing = 0;};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */

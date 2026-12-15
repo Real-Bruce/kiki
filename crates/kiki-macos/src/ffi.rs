@@ -61,6 +61,30 @@ struct TextDraftView {
     rgb: u32,
 }
 
+#[repr(C)]
+struct TextInput {
+    bytes: *const u8,
+    length: usize,
+}
+
+impl TextInput {
+    // The caller keeps the supplied bytes readable for the lifetime of the returned borrow.
+    unsafe fn as_str(&self) -> Result<&str, Status> {
+        if self.length > MAX_TEXT_UTF16 * 3 {
+            return Err(Status::TooLarge);
+        }
+        if self.length == 0 {
+            return Ok("");
+        }
+        if self.bytes.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller provides a readable byte slice, and the null case was excluded.
+        let input = unsafe { std::slice::from_raw_parts(self.bytes, self.length) };
+        std::str::from_utf8(input).map_err(|_| Status::Invalid)
+    }
+}
+
 impl From<PixelRect> for SelectionView {
     fn from(rect: PixelRect) -> Self {
         let rect = logical_rect(rect);
@@ -85,6 +109,7 @@ fn ffi_status(call: impl FnOnce() -> Result<(), Status>) -> Status {
 unsafe extern "C" fn kiki_engine_export(
     engine: *mut Engine,
     session: u64,
+    text: Option<&TextInput>,
     output: *mut *mut Export,
 ) -> Status {
     ffi_status(|| {
@@ -97,12 +122,9 @@ unsafe extern "C" fn kiki_engine_export(
             engine.as_mut()
         }
         .ok_or(Status::Invalid)?;
-        let document = engine.document(session)?;
-        if document.editing_in_progress() {
-            return Err(Status::Busy);
-        }
-        let plan = document.plan().ok_or(Status::Invalid)?;
-        let annotations = document.annotations(plan.layout)?;
+        // SAFETY: The optional text and its bytes remain readable throughout this call.
+        let text = text.map(|text| unsafe { text.as_str() }).transpose()?;
+        let (plan, annotations) = engine.document(session)?.export(text)?;
         let snapshot = Export { plan, annotations };
         // SAFETY: The output pointer is still valid and the caller takes ownership of the snapshot.
         unsafe { output.write(Box::into_raw(Box::new(snapshot))) };
@@ -172,7 +194,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    6
+    7
 }
 
 #[unsafe(no_mangle)]
@@ -553,20 +575,9 @@ unsafe extern "C" fn kiki_engine_commit_text(
     length: usize,
 ) -> Status {
     ffi_status(|| {
-        if length > MAX_TEXT_UTF16 * 3 {
-            return Err(Status::TooLarge);
-        }
-        let content = if length == 0 {
-            ""
-        } else {
-            if bytes.is_null() {
-                return Err(Status::Invalid);
-            }
-            // SAFETY: Nonempty input has a valid readable UTF-8 buffer of the specified length
-            // held by the caller throughout this synchronous call.
-            let input = unsafe { std::slice::from_raw_parts(bytes, length) };
-            std::str::from_utf8(input).map_err(|_| Status::Invalid)?
-        };
+        let text = TextInput { bytes, length };
+        // SAFETY: The supplied bytes are kept readable until the synchronous commit returns.
+        let content = unsafe { text.as_str()? };
         // SAFETY: The caller grants exclusive access to the engine on the main thread.
         let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
         engine.document(session)?.commit_text(content)

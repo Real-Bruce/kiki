@@ -302,6 +302,15 @@ impl Document {
 
     pub(crate) fn commit_text(&mut self, input: &str) -> Result<(), Status> {
         let draft = self.text_draft.as_ref().ok_or(Status::Stale)?;
+        let object = self.text_object(draft, input)?;
+        self.editor
+            .commit_text(draft.index, object)
+            .map_err(|_| Status::Failed)?;
+        self.text_draft = None;
+        Ok(())
+    }
+
+    fn text_object(&self, draft: &TextDraft, input: &str) -> Result<Object, Status> {
         let content = if input.contains('\r') {
             Cow::Owned(input.replace("\r\n", "\n").replace('\r', "\n"))
         } else {
@@ -332,23 +341,16 @@ impl Document {
             )
         };
         let bounds = text_bounds(center, &measured, draft.layout);
-        self.editor
-            .commit_text(
-                draft.index,
-                Object {
-                    shape: Shape::Text {
-                        bounds,
-                        content: content.into_owned(),
-                        size: draft.size,
-                        wrap_width: draft.wrap_width,
-                        angle,
-                    },
-                    style: draft.style,
-                },
-            )
-            .map_err(|_| Status::Failed)?;
-        self.text_draft = None;
-        Ok(())
+        Ok(Object {
+            shape: Shape::Text {
+                bounds,
+                content: content.into_owned(),
+                size: draft.size,
+                wrap_width: draft.wrap_width,
+                angle,
+            },
+            style: draft.style,
+        })
     }
 
     pub(crate) fn selection(&self) -> Option<PixelRect> {
@@ -478,11 +480,12 @@ impl Document {
         Ok(())
     }
 
-    pub(crate) fn editing_in_progress(&self) -> bool {
-        self.editor.active()
-            || self.selection.active()
-            || self.text_press.is_some()
-            || self.text_draft.is_some()
+    fn drag_in_progress(&self) -> bool {
+        self.editor.active() || self.selection.active() || self.text_press.is_some()
+    }
+
+    fn editing_in_progress(&self) -> bool {
+        self.drag_in_progress() || self.text_draft.is_some()
     }
 
     fn toggle_tool(&mut self, tool: Tool) {
@@ -530,9 +533,7 @@ impl Document {
     pub(crate) fn edit_flags(&self) -> u32 {
         u32::from(self.editor.tool == Tool::Arrow)
             | (u32::from(self.editor.can_undo()) << 1)
-            | (u32::from(
-                self.editor.active() || self.selection.active() || self.text_press.is_some(),
-            ) << 2)
+            | (u32::from(self.drag_in_progress()) << 2)
             | (u32::from(self.editor.tool == Tool::Rectangle) << 3)
             | (u32::from(self.editor.tool == Tool::Pen) << 4)
             | (u32::from(self.pen_limit) << 5)
@@ -542,19 +543,51 @@ impl Document {
     }
 
     pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {
+        self.render_annotations(layout, None)
+    }
+
+    pub(crate) fn export(&self, text: Option<&str>) -> Result<(Plan, Annotations), Status> {
+        if self.drag_in_progress() || (text.is_none() && self.text_draft.is_some()) {
+            return Err(Status::Busy);
+        }
+        let plan = self.plan().ok_or(Status::Invalid)?;
+        let live = match text {
+            Some(content) => {
+                let draft = self.text_draft.as_ref().ok_or(Status::Stale)?;
+                Some(self.text_object(draft, content)?)
+            }
+            None => None,
+        };
+        let live = live.as_ref().filter(
+            |object| matches!(&object.shape, Shape::Text { content, .. } if !content.is_empty()),
+        );
+        let annotations = self.render_annotations(plan.layout, live)?;
+        Ok((plan, annotations))
+    }
+
+    fn render_annotations(
+        &self,
+        layout: RenderLayout,
+        live_text: Option<&Object>,
+    ) -> Result<Annotations, Status> {
         let mut annotations = Annotations::default();
         if layout.width != 0 {
+            let draft_index = self.text_draft.as_ref().and_then(|draft| draft.index);
             for (index, object) in self.editor.objects().iter().enumerate() {
-                if self
-                    .text_draft
-                    .as_ref()
-                    .is_some_and(|draft| draft.index == Some(index))
-                {
+                if draft_index == Some(index) {
+                    if let Some(live_text) = live_text {
+                        annotations.push(live_text, layout, false)?;
+                    }
                     continue;
                 }
                 let selected =
                     self.editor.selected == Some(index) && object.matches_tool(self.editor.tool);
                 annotations.push(object, layout, selected)?;
+            }
+            if draft_index.is_none()
+                && let Some(live_text) = live_text
+            {
+                annotations.push(live_text, layout, false)?;
             }
         }
         Ok(annotations)

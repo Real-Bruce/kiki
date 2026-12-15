@@ -245,9 +245,12 @@ private final class FreezeWindow: NSWindow {
     override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard isEditingText?() != true, event.modifierFlags.contains(.command),
-              let action = CaptureAction.keyboardAction(event)
+        guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
         else { return super.performKeyEquivalent(with: event) }
+        if isEditingText?() == true,
+           action != .save || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
+            return super.performKeyEquivalent(with: event)
+        }
         if !event.isARepeat { onAction?(action) }
         return true
     }
@@ -268,7 +271,7 @@ private final class FreezeWindow: NSWindow {
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if isEditingText?() != true { onAction?(.cancel) }
+        if isEditingText?() != true || !(firstResponder is CaptureTextView) { onAction?(.cancel) }
     }
 }
 

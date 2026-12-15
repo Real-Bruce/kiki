@@ -371,6 +371,23 @@ struct CaptureTests {
         #expect(try rgba(image, x: 335, y: 115) == [180, 40, 10, 255])
     }
 
+    @Test func textToolUsesTheSameDrawnIconInChineseAndEnglish() throws {
+        #expect(CaptureAction.text.systemSymbol == nil)
+        func render(_ language: String) throws -> CGImage {
+            let renderer = ImageRenderer(content: TextToolIcon()
+                .foregroundStyle(.black).background(.white)
+                .environment(\.locale, Locale(identifier: language)))
+            renderer.scale = 2
+            return try #require(renderer.cgImage)
+        }
+        let chinese = try render("zh_CN")
+        let english = try render("en_US")
+        #expect(chinese.dataProvider?.data.map { $0 as Data } == english.dataProvider?.data.map { $0 as Data })
+        #expect(try pixelCount(chinese, CGRect(x: 14, y: 12, width: 2, height: 9)) { r, _, _, a in
+            r < 128 && a == 255
+        } > 10)
+    }
+
     @Test func textInputShortcutsLeaveCandidateKeysAndNativeEditingToAppKit() {
         for key: UInt16 in [36, 49, 51, 53, 76, 123, 124, 125, 126] {
             #expect(TextAnnotationKey.action(code: key, flags: [], marked: true) == .native)
@@ -469,6 +486,58 @@ struct CaptureTests {
         #expect(try engine.annotations(session: session).items.count == 1)
     }
 
+    @Test func aClickOrToolSwitchEndsEditingWithoutAnExtraConfirmation() throws {
+        let (model, input) = try liveTextEditor("第一句")
+        let initial = try #require(model.textDraft)
+        let secondPoint = CGPoint(x: 40, y: 64)
+        model.drag(KIKI_DRAG_BEGIN, point: secondPoint)
+        model.drag(KIKI_DRAG_END, point: secondPoint)
+        let next = try #require(model.textDraft)
+        #expect(next.id != initial.id && next.origin == secondPoint)
+        #expect(model.annotations?.items.count == 1)
+
+        let second = CaptureTextView(frame: .zero)
+        model.connectTextInput(second, draftID: next.id)
+        model.connectTextInput(input, draftID: initial.id)
+        second.string = "第二句"
+        model.perform(.arrow)
+        #expect(second.string == "第二句")
+        #expect(model.textDraft == nil)
+        #expect(model.flags & KIKI_ARROW_ACTIVE != 0)
+        #expect(model.annotations?.items.map(\.kind) == [UInt32(KIKI_SHAPE_TEXT), UInt32(KIKI_SHAPE_TEXT)])
+        model.perform(.undo)
+        #expect(model.annotations?.items.count == 1)
+        model.perform(.undo)
+        #expect(model.annotations?.items.isEmpty == true)
+    }
+
+    @Test func saveUsesCurrentTextAndDismissingThePanelKeepsTheEditorOpen() async throws {
+        let (model, input) = try liveTextEditor("中文 A🙂\n第二行")
+        let initial = try #require(model.textDraft)
+        model.chooseSavePath = { nil }
+        model.perform(.save)
+        try await waitForOutput(model)
+        #expect(model.textDraft?.id == initial.id)
+        #expect(model.annotations?.items.isEmpty == true)
+        #expect(input.string == "中文 A🙂\n第二行")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("直接保存.png")
+        var saved = false
+        model.onClose = { saved = true }
+        model.chooseSavePath = { file.path }
+        model.perform(.save)
+        try await waitForOutput(model)
+        #expect(saved)
+        #expect(input.string == "中文 A🙂\n第二行")
+        let image = try decode(Data(contentsOf: file))
+        #expect(try pixelCount(image, CGRect(x: 86, y: 50, width: 230, height: 70)) { r, g, b, a in
+            r > 230 && g < 90 && b < 100 && a == 255
+        } > 40)
+    }
+
     @Test func exportedTextUsesNativeGlyphsAndLeavesPhysicalGapAndEditControlsOut() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginMixedFixture(withGap: true)
@@ -478,12 +547,13 @@ struct CaptureTests {
         let start = CGPoint(x: -45, y: 25)
         try drag(engine, session, from: start, to: start)
         let text = "中文跨屏成图测试文字\n😀"
-        try engine.commitText(session: session, content: text)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("中文文字.png")
-        try engine.export(session: session).encode().save(to: file.path)
+        try engine.export(session: session, draftText: text).encode().save(to: file.path)
+        #expect(try engine.textDraft(session: session)?.content == "")
+        #expect(try engine.annotations(session: session).items.isEmpty)
         let image = try decode(Data(contentsOf: file))
         #expect(image.width == 440 && image.height == 200)
         let red = { (r: UInt8, g: UInt8, b: UInt8, a: UInt8) in r > 230 && g < 90 && b < 100 && a == 255 }
@@ -493,6 +563,7 @@ struct CaptureTests {
         let emoji = CGRect(x: 110, y: 77, width: 30, height: 35)
         #expect(try pixelCount(image, emoji) { r, g, _, a in r > 150 && g > 110 && a == 255 } > 15)
 
+        try engine.commitText(session: session, content: text)
         let snapshot = try engine.annotations(session: session)
         let item = try #require(snapshot.items.first)
         let preview = Canvas { context, _ in
@@ -506,6 +577,45 @@ struct CaptureTests {
         let other = directory.appendingPathComponent("无边框.png")
         try engine.export(session: session).encode().save(to: other.path)
         #expect(try Data(contentsOf: other) == Data(contentsOf: file))
+
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let inside = CGPoint(x: -20, y: 33)
+        try drag(engine, session, from: inside, to: inside)
+        #expect(try engine.textDraft(session: session)?.content == text)
+        let replacement = "直接修改😀"
+        let edited = directory.appendingPathComponent("重编中.png")
+        try engine.export(session: session, draftText: replacement).encode().save(to: edited.path)
+        #expect(try engine.textDraft(session: session)?.content == text)
+        #expect(try Data(contentsOf: edited) != Data(contentsOf: file))
+        try engine.commitText(session: session, content: replacement)
+        try engine.export(session: session).encode().save(to: other.path)
+        #expect(try Data(contentsOf: other) == Data(contentsOf: edited))
+    }
+
+    private func liveTextEditor(_ content: String) throws -> (CaptureEditorModel, CaptureTextView) {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        let captured = try engine.takeDesktop(session: session)
+        let frames = try #require(captured)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
+        model.perform(.text)
+        let point = CGPoint(x: -55, y: 29)
+        model.drag(KIKI_DRAG_BEGIN, point: point)
+        model.drag(KIKI_DRAG_END, point: point)
+        let draft = try #require(model.textDraft)
+        let input = CaptureTextView(frame: .zero)
+        input.string = content
+        model.connectTextInput(input, draftID: draft.id)
+        return (model, input)
+    }
+
+    private func waitForOutput(_ model: CaptureEditorModel) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while model.busy && clock.now < deadline { try await clock.sleep(for: .milliseconds(5)) }
+        try #require(!model.busy)
     }
 
     private func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint {

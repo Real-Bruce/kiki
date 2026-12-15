@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import KikiRust
 
 struct CaptureShortcut: Equatable {
@@ -60,6 +61,7 @@ final class CaptureAnnotations {
 }
 
 struct CaptureTextDraft {
+    let id = UUID()
     let origin: CGPoint
     let width: Double
     let height: Double
@@ -137,7 +139,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 6, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 7, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -253,9 +255,17 @@ final class RustEngineClient: EngineClient {
         try EngineFailure.check(result)
     }
 
-    func export(session: UInt64) throws -> CaptureExport {
+    func export(session: UInt64, draftText: String? = nil) throws -> CaptureExport {
         var snapshot: OpaquePointer?
-        try EngineFailure.check(kiki_engine_export(handle, session, &snapshot))
+        if let draftText {
+            let bytes = Array(draftText.utf8)
+            try bytes.withUnsafeBufferPointer { buffer in
+                var text = KikiTextInput(bytes: buffer.baseAddress, length: buffer.count)
+                try EngineFailure.check(kiki_engine_export(handle, session, &text, &snapshot))
+            }
+        } else {
+            try EngineFailure.check(kiki_engine_export(handle, session, nil, &snapshot))
+        }
         guard let snapshot else { throw EngineFailure.failed }
         return CaptureExport(owning: snapshot)
     }

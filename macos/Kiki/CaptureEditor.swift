@@ -33,12 +33,12 @@ enum CaptureAction {
         }
     }
 
-    var icon: String {
+    var systemSymbol: String? {
         switch self {
         case .rectangle: return "rectangle"
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
-        case .text: return "textformat"
+        case .text: return nil
         case .undo: return "arrow.uturn.backward"
         case .save: return "square.and.arrow.down"
         case .copy: return "square.on.square"
@@ -107,8 +107,7 @@ final class CaptureEditorModel: ObservableObject {
     func drag(_ phase: Int, point: CGPoint) {
         guard !busy else { return }
         if textDraft != nil {
-            if phase == KIKI_DRAG_BEGIN { focusTextInput() }
-            return
+            guard phase == KIKI_DRAG_BEGIN, finishTextEditing() else { return }
         }
         do {
             if phase == KIKI_DRAG_BEGIN {
@@ -162,31 +161,39 @@ final class CaptureEditorModel: ObservableObject {
         return true
     }
 
-    func connectTextInput(_ view: CaptureTextView) {
-        guard textDraft != nil else { return }
+    func connectTextInput(_ view: CaptureTextView, draftID: UUID) {
+        guard textDraft?.id == draftID else { return }
         textInput = view
         focusTextInput()
     }
 
     private func focusTextInput() {
-        guard let textInput, let window = textInput.window else { return }
+        guard let textInput, let window = textInput.window, window.isVisible else { return }
         if !window.isKeyWindow { window.makeKey() }
         if window.firstResponder !== textInput { window.makeFirstResponder(textInput) }
     }
 
-    func commitText(_ content: String) {
-        guard textDraft != nil else { return }
+    @discardableResult
+    func finishTextEditing() -> Bool {
+        guard textDraft != nil else { return true }
+        guard let content = textInput?.resolvedText else {
+            focusTextInput()
+            return false
+        }
         do {
             try engine.commitText(session: session, content: content)
             textDraft = nil
             textInput = nil
             outputMessage = nil
             try refresh()
+            return true
         } catch EngineFailure.tooLarge {
-            outputMessage = "文字超过 16,384 个 UTF-16 单元，请缩短后提交。"
+            outputMessage = "文字超过长度上限，请缩短后重试。"
         } catch {
             outputMessage = "文字未能提交，请重试。"
         }
+        focusTextInput()
+        return false
     }
 
     private func refresh() throws {
@@ -250,13 +257,14 @@ final class CaptureEditorModel: ObservableObject {
             if !cancelGesture() { onClose?() }
             return
         }
-        guard flags & KIKI_DRAG_ACTIVE == 0, textDraft == nil else { return }
-        finishWidthAdjustment()
+        guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
         if action == .copy || action == .save {
             if layout.width != 0 { startOutput(action) }
             else if selection != nil { outputMessage = "选区需要包含屏幕画面。" }
             return
         }
+        guard finishTextEditing() else { return }
+        finishWidthAdjustment()
         let command: Int
         switch action {
         case .rectangle: command = KIKI_RECTANGLE
@@ -288,12 +296,25 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     private func startOutput(_ action: CaptureAction) {
+        let draftText: String?
+        if textDraft != nil {
+            guard let content = textInput?.resolvedText else {
+                focusTextInput()
+                return
+            }
+            draftText = content
+        } else {
+            draftText = nil
+        }
+        finishWidthAdjustment()
         busy = true
         outputMessage = nil
         outputTask = Task { @MainActor in
+            var completed = false
             defer {
                 busy = false
                 outputTask = nil
+                if !completed, textDraft != nil { focusTextInput() }
             }
             do {
                 let path: String?
@@ -305,7 +326,13 @@ final class CaptureEditorModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 outputMessage = action == .save ? "正在保存…" : "正在复制…"
-                let export = try engine.export(session: session)
+                let export: CaptureExport
+                do {
+                    export = try engine.export(session: session, draftText: draftText)
+                } catch EngineFailure.tooLarge where draftText != nil {
+                    outputMessage = "文字超过长度上限，请缩短后重试。"
+                    return
+                }
                 let png = try await Task.detached(priority: .userInitiated) {
                     let png = try export.encode()
                     if let path { try png.save(to: path) }
@@ -313,6 +340,7 @@ final class CaptureEditorModel: ObservableObject {
                 }.value
                 try Task.checkCancellation()
                 if action == .copy { try png.publish() }
+                completed = true
                 onClose?()
             } catch is CancellationError {
                 return
@@ -394,7 +422,8 @@ struct CaptureEditor: View {
                     .allowsHitTesting(false)
                 if let draft = model.textDraft {
                     textEditor(draft)
-                } else if model.flags & KIKI_DRAG_ACTIVE == 0 {
+                }
+                if model.flags & KIKI_DRAG_ACTIVE == 0 {
                     VStack(spacing: 5) {
                         toolbarView
                         if model.hasStrokeTool { strokeParameters }
@@ -428,20 +457,20 @@ struct CaptureEditor: View {
         let origin = CGPoint(x: draft.origin.x - frame.bounds.minX - 6,
                              y: draft.origin.y - frame.bounds.minY - 6)
         let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
-        let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height - 23))
-        return VStack(alignment: .leading, spacing: 3) {
-            InlineCaptureText(draft: draft, onCommit: model.commitText,
-                              onCancel: { _ = model.cancelGesture() }, onReady: model.connectTextInput)
-                .frame(width: width, height: height)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
-            Text("⌘↩ 完成 · Esc 取消")
-                .font(.caption)
-                .padding(.horizontal, 5).padding(.vertical, 2)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
-                .allowsHitTesting(false)
-        }
-        .offset(x: x, y: y)
+        let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
+        return InlineCaptureText(draft: draft, editable: !model.busy,
+                                 onFinish: {
+                                     if model.textDraft?.id == draft.id { model.finishTextEditing() }
+                                 },
+                                 onCancel: {
+                                     if model.textDraft?.id == draft.id { _ = model.cancelGesture() }
+                                 },
+                                 onReady: { model.connectTextInput($0, draftID: draft.id) })
+            .id(draft.id)
+            .frame(width: width, height: height)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
+            .offset(x: x, y: y)
     }
 
     private var toolbarView: some View {
@@ -451,7 +480,10 @@ struct CaptureEditor: View {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {
-                    Image(systemName: action.icon)
+                    Group {
+                        if let symbol = action.systemSymbol { Image(systemName: symbol) }
+                        else { TextToolIcon() }
+                    }
                         .frame(width: 35, height: 32)
                         .contentShape(Rectangle())
                         .background {
@@ -461,7 +493,7 @@ struct CaptureEditor: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .disabled(model.busy || (action == .undo && model.flags & KIKI_CAN_UNDO == 0))
+                .disabled(model.busy || (action == .undo && model.textDraft == nil && model.flags & KIKI_CAN_UNDO == 0))
                 .accessibilityLabel(action.label)
                 .accessibilityAddTraits(model.flags & action.toolFlag != 0 ? .isSelected : [])
                 .help(action.label)
