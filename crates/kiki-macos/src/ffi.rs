@@ -49,6 +49,7 @@ struct AnnotationsView {
     flags: u32,
     rgb: u32,
     text_size: u16,
+    mosaic_size: u16,
     width: u8,
 }
 
@@ -159,6 +160,69 @@ unsafe extern "C" fn kiki_export_render(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_mosaic_preview(
+    engine: *mut Engine,
+    session: u64,
+    output: *mut *mut Export,
+) -> Status {
+    ffi_status(|| {
+        if output.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The main-thread caller grants exclusive engine access and provides valid output.
+        let engine = unsafe {
+            output.write(ptr::null_mut());
+            engine.as_mut()
+        }
+        .ok_or(Status::Invalid)?;
+        let document = engine.document(session)?;
+        let plan = document.plan().ok_or(Status::Pending)?;
+        let mosaics = document.mosaics(plan.layout)?;
+        if mosaics.is_empty() {
+            return Err(Status::Pending);
+        }
+        let annotations = Annotations {
+            mosaics,
+            ..Annotations::default()
+        };
+        // SAFETY: The caller takes ownership of this immutable snapshot.
+        unsafe { output.write(Box::into_raw(Box::new(Export { plan, annotations }))) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_export_render_mosaics(
+    export: *const Export,
+    bounds: *mut SelectionView,
+    output: *mut *const CGImage,
+) -> Status {
+    ffi_status(|| {
+        if bounds.is_null() || output.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The snapshot stays alive on this thread and the caller provides writable outputs.
+        let export = unsafe {
+            output.write(ptr::null_mut());
+            export.as_ref()
+        }
+        .ok_or(Status::Invalid)?;
+        let (rect, image) = export.render_mosaics()?;
+        // SAFETY: Both outputs are still valid; the caller adopts the returned image reference.
+        unsafe {
+            bounds.write(SelectionView {
+                left: f64::from(rect.left),
+                top: f64::from(rect.top),
+                right: f64::from(rect.right),
+                bottom: f64::from(rect.bottom),
+            });
+            output.write(CFRetained::into_raw(image).as_ptr());
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kiki_image_encode(
     image: *const CGImage,
     format: u32,
@@ -233,7 +297,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    10
+    11
 }
 
 #[unsafe(no_mangle)]
@@ -511,6 +575,19 @@ unsafe extern "C" fn kiki_engine_text_size(engine: *mut Engine, session: u64, si
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_mosaic_size(
+    engine: *mut Engine,
+    session: u64,
+    size: u16,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.set_mosaic_size(size)
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kiki_engine_annotation_color(
     engine: *mut Engine,
     session: u64,
@@ -562,6 +639,7 @@ unsafe extern "C" fn kiki_engine_annotations(
                 flags: document.edit_flags(),
                 rgb: rgb(style.color),
                 text_size: document.current_text_size(),
+                mosaic_size: document.current_mosaic_size(),
                 width: style.width as u8,
             });
             output.write(Box::into_raw(snapshot));

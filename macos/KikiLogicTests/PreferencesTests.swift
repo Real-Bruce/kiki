@@ -289,9 +289,9 @@ struct PreferencesTests {
         await store.load()
         let tools = DrawingTool.allCases
         let sliders = tools.map { SettingsSizeSlider.Control(parameter: .annotation($0), preferences: store) }
-        var expected = [3, 3, 3, 24]
+        var expected = [3, 3, 3, 24, 12]
 
-        for (index, value) in [6, 16, 21, 91].enumerated() {
+        for (index, value) in [6, 16, 21, 91, 37].enumerated() {
             let slider = sliders[index]
             slider.doubleValue = Double(value)
             #expect(slider.target === slider)
@@ -307,8 +307,43 @@ struct PreferencesTests {
 
         store.resetScreenshot()
         sliders.forEach { $0.syncFromPreferences() }
-        #expect(sliders.map(\.integerValue) == [3, 3, 3, 24])
+        #expect(sliders.map(\.integerValue) == [3, 3, 3, 24, 12])
         await store.flush()
+    }
+
+    @Test func mosaicDefaultsOffAndRemembersGranularityAcrossSettingsRestart() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PreferencesFile(directory: directory)
+        let path = try await file.prepareDirectory().appending(path: "preferences.json")
+        let version2 = """
+        {"version":2,"appearance":"dark","lastPane":"pinned","screenshot":{
+          "tools":15,"showsHints":false,"color":16726848,"rectangleWidth":8,
+          "arrowWidth":11,"penWidth":14,"textSize":36,"outputFormat":"jpeg","cornerRadius":0
+        }}
+        """
+        try Data(version2.utf8).write(to: path)
+        let store = PreferencesStore(storage: file)
+        await store.load()
+        #expect(!store.values.screenshot.includes(.mosaic))
+        #expect(store.values.screenshot.mosaicSize == 12)
+        #expect(!CaptureAction.toolbar(for: store.values.screenshot).contains(.mosaic))
+
+        store.update { $0.screenshot.set(.mosaic, enabled: true) }
+        store.setScreenshotSize(2, for: .mosaic)
+        await store.flush()
+        let reopened = PreferencesStore(storage: file)
+        await reopened.load()
+        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) ==
+                [.rectangle, .arrow, .pen, .text, .mosaic, .undo, .pin, .save, .copy, .cancel])
+        #expect(reopened.values.screenshot.mosaicSize == 2)
+        #expect(reopened.values.screenshot.outputFormat == .jpeg)
+        #expect(reopened.values.lastPane == .pinned)
+        reopened.update { $0.screenshot.set(.mosaic, enabled: false) }
+        #expect(reopened.values.screenshot.mosaicSize == 2)
+        reopened.resetScreenshot()
+        #expect(reopened.values.screenshot == ScreenshotPreferences())
+        await reopened.flush()
     }
 
     @Test func screenshotResetLeavesTheCurrentTextDraftAndItsSizeIntact() async throws {

@@ -3,9 +3,9 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case rectangle, arrow, pen, text, undo, pin, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, mosaic, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .undo, .pin, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
         toolbar.filter { $0.drawingTool.map(preferences.includes) ?? true }
@@ -17,6 +17,7 @@ enum CaptureAction {
         case .arrow: return .arrow
         case .pen: return .pen
         case .text: return .text
+        case .mosaic: return .mosaic
         default: return nil
         }
     }
@@ -27,6 +28,7 @@ enum CaptureAction {
         case .arrow: return KIKI_ARROW_ACTIVE
         case .pen: return KIKI_PEN_ACTIVE
         case .text: return KIKI_TEXT_ACTIVE
+        case .mosaic: return KIKI_MOSAIC_ACTIVE
         default: return 0
         }
     }
@@ -37,6 +39,7 @@ enum CaptureAction {
         case .arrow: return "箭头"
         case .pen: return "画笔"
         case .text: return "文字"
+        case .mosaic: return "马赛克"
         case .undo: return "撤销（⌘Z）"
         case .pin: return "贴图（⇧⌘P）"
         case .save: return "保存（⌘S）"
@@ -53,7 +56,7 @@ enum CaptureAction {
         case .rectangle: return "rectangle"
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
-        case .text: return nil
+        case .text, .mosaic: return nil
         case .undo: return "arrow.uturn.backward"
         case .pin: return "pin"
         case .save: return "square.and.arrow.down"
@@ -89,7 +92,21 @@ struct CaptureActionIcon: View {
 
     var body: some View {
         if let name = action.systemSymbol { Image(systemName: name) }
-        else { TextToolIcon() }
+        else if action == .mosaic {
+            Canvas { context, size in
+                let step = size.width / 3
+                for row in 0..<3 {
+                    for column in 0..<3 {
+                        let rect = CGRect(x: CGFloat(column) * step, y: CGFloat(row) * step,
+                                          width: step - 0.7, height: step - 0.7)
+                        var cell = context
+                        cell.opacity = (row + column).isMultiple(of: 2) ? 1 : 0.45
+                        cell.fill(Path(roundedRect: rect, cornerRadius: 0.5), with: .foreground)
+                    }
+                }
+            }
+            .frame(width: 13, height: 13)
+        } else { TextToolIcon() }
     }
 }
 
@@ -119,6 +136,18 @@ final class OutputTasks {
     }
 }
 
+private struct MosaicRegion: Equatable {
+    let bounds: CGRect
+    let size: Double
+}
+
+private struct MosaicRenderKey: Equatable {
+    let origin: CGPoint
+    let scale: CGSize
+    let outputSize: CGSize
+    let regions: [MosaicRegion]
+}
+
 @MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
@@ -127,6 +156,7 @@ final class CaptureEditorModel: ObservableObject {
     @Published private(set) var textDraft: CaptureTextDraft?
     @Published private(set) var controlDisplay: UInt32
     @Published private(set) var outputMessage: String?
+    @Published private(set) var mosaicPreview: MosaicPreview?
     @Published private(set) var busy = false {
         didSet { onBusyChange?(busy) }
     }
@@ -145,8 +175,13 @@ final class CaptureEditorModel: ObservableObject {
     var onStrokeWidthChanged: ((DrawingTool, UInt8) -> Void)?
     var onAnnotationColorChanged: ((UInt32) -> Void)?
     var onTextSizeChanged: ((UInt16) -> Void)?
+    var onMosaicSizeChanged: ((UInt16) -> Void)?
     private let outputTasks: OutputTasks
     private var outputTask: Task<Void, Never>?
+    private var mosaicTask: Task<Void, Never>?
+    private var mosaicKey: MosaicRenderKey?
+    private var pendingMosaic: (MosaicRenderKey, CaptureExport)?
+    private var mosaicScroll = PixelScroll()
     private weak var textInput: CaptureTextView?
 
     var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
@@ -154,12 +189,24 @@ final class CaptureEditorModel: ObservableObject {
     var strokeWidth: Int { annotations?.width ?? 3 }
     var annotationColor: UInt32 { annotations?.rgb ?? preferences.color }
     var textSize: Int { annotations?.textSize ?? Int(preferences.textSize) }
+    var mosaicSize: Int { annotations?.mosaicSize ?? Int(preferences.mosaicSize) }
     var draftFontSize: CGFloat { layout.sy > 0 ? CGFloat(textSize) / layout.sy : 0 }
     var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
     var hasTextTool: Bool { flags & KIKI_TEXT_ACTIVE != 0 }
-    var hasSizeParameter: Bool { hasStrokeTool || hasTextTool }
-    var sizeParameter: AnnotationSize { hasTextTool ? .text : .stroke }
-    var parameterValue: Int { hasTextTool ? textSize : strokeWidth }
+    var hasMosaicTool: Bool { flags & KIKI_MOSAIC_ACTIVE != 0 }
+    var hasSizeParameter: Bool { hasStrokeTool || hasTextTool || hasMosaicTool }
+    var sizeParameter: AnnotationSize {
+        if hasMosaicTool { return .mosaic }
+        return hasTextTool ? .text : .stroke
+    }
+    var parameterValue: Int {
+        switch sizeParameter {
+        case .stroke: return strokeWidth
+        case .text: return textSize
+        case .mosaic: return mosaicSize
+        }
+    }
+    var mosaicBounds: [CGRect] { mosaicKey?.regions.map(\.bounds) ?? [] }
 
     func selectionPath(on display: CGRect) -> Path? {
         guard let selection else { return nil }
@@ -280,8 +327,43 @@ final class CaptureEditorModel: ObservableObject {
 
     private func refresh() throws {
         selection = try engine.selection(session: session)
-        annotations = try engine.annotations(session: session)
+        let snapshot = try engine.annotations(session: session)
+        annotations = snapshot
+        updateMosaicPreview(snapshot)
         textInput?.setAnnotationStyle(size: draftFontSize, rgb: annotationColor)
+    }
+
+    private func updateMosaicPreview(_ snapshot: CaptureAnnotations) {
+        let regions = snapshot.items.compactMap { item -> MosaicRegion? in
+            guard item.kind == KIKI_SHAPE_MOSAIC else { return nil }
+            return snapshot.withVertices(of: item) { points in
+                guard points.count == 8 else { return nil }
+                return MosaicRegion(bounds: CGRect(x: points[0].x, y: points[0].y,
+                    width: points[4].x - points[0].x, height: points[4].y - points[0].y), size: item.width)
+            }
+        }
+        let output = snapshot.layout
+        let key = MosaicRenderKey(origin: CGPoint(x: output.x, y: output.y),
+            scale: CGSize(width: output.sx, height: output.sy),
+            outputSize: CGSize(width: Int(output.width), height: Int(output.height)), regions: regions)
+        guard mosaicKey != key else { return }
+        mosaicKey = key
+        if mosaicPreview != nil { mosaicPreview = nil }
+        pendingMosaic = nil
+        guard !regions.isEmpty, let job = try? engine.mosaicPreview(session: session) else { return }
+        pendingMosaic = (key, job)
+        guard mosaicTask == nil else { return }
+        // Keep one renderer and replace queued requests while the pointer moves.
+        mosaicTask = outputTasks.start { [weak self] in
+            defer { self?.mosaicTask = nil }
+            while !Task.isCancelled, let (requested, job) = self?.pendingMosaic {
+                self?.pendingMosaic = nil
+                let preview = await Task.detached(priority: .userInitiated) {
+                    try? job.renderMosaics()
+                }.value
+                if !Task.isCancelled, self?.mosaicKey == requested { self?.mosaicPreview = preview }
+            }
+        }
     }
 
     private func setStrokeWidth(_ width: Int) {
@@ -310,8 +392,37 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func setParameterValue(_ value: Int) {
-        if hasTextTool { setTextSize(value) }
-        else { setStrokeWidth(value) }
+        switch sizeParameter {
+        case .stroke: setStrokeWidth(value)
+        case .text: setTextSize(value)
+        case .mosaic:
+            guard !busy, flags & KIKI_DRAG_ACTIVE == 0, value != mosaicSize,
+                  AnnotationSize.mosaic.range.contains(value) else { return }
+            do {
+                try engine.setMosaicSize(session: session, size: UInt16(value))
+                onMosaicSizeChanged?(UInt16(value))
+                try refresh()
+                outputMessage = nil
+            } catch {
+                outputMessage = "马赛克颗粒调整失败，请重试。"
+            }
+        }
+    }
+
+    func scrollMosaic(_ event: NSEvent) -> Bool {
+        guard hasMosaicTool, !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
+        guard event.momentumPhase.isEmpty else { return true }
+        let precise = event.hasPreciseScrollingDeltas
+        if event.phase == .began || !precise {
+            finishSizeAdjustment()
+            mosaicScroll = PixelScroll()
+        }
+        if abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
+            setParameterValue(mosaicScroll.adjust(mosaicSize, within: AnnotationSize.mosaic.range,
+                                                 delta: event.scrollingDeltaY, precise: precise))
+        }
+        if event.phase == .ended || event.phase == .cancelled || !precise { finishSizeAdjustment() }
+        return true
     }
 
     func finishSizeAdjustment() {
@@ -323,7 +434,7 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func setAnnotationColor(_ rgb: UInt32) {
-        guard !busy, hasSizeParameter else { return }
+        guard !busy, hasStrokeTool || hasTextTool else { return }
         finishSizeAdjustment()
         do {
             try engine.annotationColor(session: session, rgb: rgb)
@@ -355,6 +466,7 @@ final class CaptureEditorModel: ObservableObject {
         case .arrow: command = KIKI_ARROW
         case .pen: command = KIKI_PEN
         case .text: command = KIKI_TEXT
+        case .mosaic: command = KIKI_MOSAIC
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
@@ -376,6 +488,8 @@ final class CaptureEditorModel: ObservableObject {
 
     func invalidate() {
         outputTask?.cancel()
+        pendingMosaic = nil
+        mosaicTask?.cancel()
     }
 
     private func startOutput(_ action: CaptureAction) {
@@ -468,36 +582,11 @@ struct CaptureEditor: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .interpolation(.none)
-                .frame(width: frame.bounds.width, height: frame.bounds.height)
-                .accessibilityLabel("冻结的屏幕画面")
-            Canvas { context, size in
-                var mask = Path(CGRect(origin: .zero, size: size))
-                let selection = model.selection.map(localRect)
-                let selectedPath = model.selectionPath(on: frame.bounds)
-                let outline = selectedPath ?? model.windowPreview.map { Path(localRect($0)) }
-                if let selection, let selectedPath {
-                    drawAnnotations(context, in: selection, clippedTo: selectedPath)
-                }
-                if let outline { mask.addPath(outline) }
-                context.fill(mask, with: .color(.black.opacity(0.43)), style: FillStyle(eoFill: true))
-                if let outline {
-                    context.stroke(outline, with: .color(.white.opacity(0.85)), lineWidth: 2)
-                    context.stroke(outline, with: .color(accent), lineWidth: 1)
-                }
-                guard let selection else { return }
-                for point in handles(of: selection) {
-                    let grip = Path(roundedRect: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6),
-                                    cornerRadius: 1)
-                    context.fill(grip, with: .color(.white))
-                    context.stroke(grip, with: .color(accent), lineWidth: 1)
-                }
-            }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+            canvas(colorScheme: colorScheme)
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
-                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) }
+                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) },
+                onScroll: model.scrollMosaic
             )
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
@@ -545,6 +634,43 @@ struct CaptureEditor: View {
         }.ignoresSafeArea()
     }
 
+    func canvas(colorScheme: ColorScheme) -> some View {
+        let accent = Color.kikiAccent(colorScheme)
+        return ZStack(alignment: .topLeading) {
+            let frozen = Image(decorative: image, scale: 1).resizable().interpolation(.none)
+            if model.mosaicBounds.isEmpty {
+                frozen.frame(width: frame.bounds.width, height: frame.bounds.height)
+                    .accessibilityLabel("冻结的屏幕画面")
+            }
+            Canvas { context, size in
+                let canvas = CGRect(origin: .zero, size: size)
+                if !model.mosaicBounds.isEmpty { context.draw(frozen, in: canvas) }
+                var mask = Path(canvas)
+                let selection = model.selection.map(localRect)
+                let selectedPath = model.selectionPath(on: frame.bounds)
+                let outline = selectedPath ?? model.windowPreview.map { Path(localRect($0)) }
+                if let selection, let selectedPath {
+                    drawAnnotations(context, in: selection, clippedTo: selectedPath, accent: accent)
+                }
+                if let outline { mask.addPath(outline) }
+                context.fill(mask, with: .color(.black.opacity(0.43)), style: FillStyle(eoFill: true))
+                if let outline {
+                    context.stroke(outline, with: .color(.white.opacity(0.85)), lineWidth: 2)
+                    context.stroke(outline, with: .color(accent), lineWidth: 1)
+                }
+                guard let selection else { return }
+                for point in handles(of: selection) {
+                    let grip = Path(roundedRect: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6),
+                                    cornerRadius: 1)
+                    context.fill(grip, with: .color(.white))
+                    context.stroke(grip, with: .color(accent), lineWidth: 1)
+                }
+            }
+            .frame(width: frame.bounds.width, height: frame.bounds.height)
+            .clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
     private func textEditor(_ draft: CaptureTextDraft) -> some View {
         let wrapWidth = max(draft.width, 2 * CGFloat(model.textSize) / model.layout.sx)
         let width = min(safeArea.width, max(wrapWidth + 12, 152))
@@ -570,14 +696,17 @@ struct CaptureEditor: View {
     }
 
     private var toolbarView: some View {
-        HStack(spacing: 2) {
+        let count = model.toolbarActions.count
+        let decorations = toolbarDecorations
+        let buttonWidth = min(35, max(20, (safeArea.width - decorations) / CGFloat(count)))
+        return HStack(spacing: 2) {
             ForEach(model.toolbarActions, id: \.self) { action in
                 if action == .pin || action == .cancel || (action == .undo && model.toolbarActions.first != .undo) {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {
                     CaptureActionIcon(action: action)
-                        .frame(width: 35, height: 32)
+                        .frame(width: buttonWidth, height: 32)
                         .contentShape(Rectangle())
                         .background {
                             if model.flags & action.toolFlag != 0 {
@@ -606,8 +735,10 @@ struct CaptureEditor: View {
             model.setParameterValue(Int($0.rounded()))
         })
         return HStack(spacing: 7) {
-            AnnotationPalette(selection: model.annotationColor, onSelect: model.setAnnotationColor)
-            Divider().frame(height: 15)
+            if parameter != .mosaic {
+                AnnotationPalette(selection: model.annotationColor, onSelect: model.setAnnotationColor)
+                Divider().frame(height: 15)
+            }
             Text(label)
                 .font(.caption)
                 .accessibilityHidden(true)
@@ -622,6 +753,7 @@ struct CaptureEditor: View {
             )
             .controlSize(.small)
             .tint(accent)
+            .frame(maxWidth: parameter == .mosaic ? 150 : .infinity)
             .accessibilityLabel(label)
             .accessibilityValue("\(size) 像素")
             Text("\(size) px")
@@ -638,10 +770,9 @@ struct CaptureEditor: View {
     }
 
     private func toolbarFrame(around rect: CGRect) -> CGRect {
-        let count = model.toolbarActions.count
-        let dividers = model.toolbarActions.first == .undo ? 2 : 3
-        let controlsWidth = CGFloat(count * 35 + (count - 1) * 2 + dividers * 7 + 14)
-        let width = min(safeArea.width, model.hasSizeParameter ? 372 : controlsWidth)
+        let controlsWidth = CGFloat(model.toolbarActions.count * 35) + toolbarDecorations
+        let parameterWidth: CGFloat = model.hasSizeParameter && !model.hasMosaicTool ? 372 : 0
+        let width = min(safeArea.width, max(parameterWidth, controlsWidth))
         let height: CGFloat = model.hasSizeParameter ? 76 : 42
         let gap: CGFloat = 10
         let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
@@ -652,7 +783,12 @@ struct CaptureEditor: View {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect, clippedTo path: Path) {
+    private var toolbarDecorations: CGFloat {
+        let dividers = model.toolbarActions.first == .undo ? 2 : 3
+        return CGFloat((model.toolbarActions.count - 1) * 2 + dividers * 7 + 14)
+    }
+
+    private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect, clippedTo path: Path, accent: Color) {
         guard let annotations = model.annotations else { return }
         let layout = annotations.layout
         guard layout.width > 0 && layout.sx > 0 && layout.sy > 0 else { return }
@@ -661,6 +797,19 @@ struct CaptureEditor: View {
         let origin = CGPoint(x: layout.x - frame.bounds.minX, y: layout.y - frame.bounds.minY)
         drawing.translateBy(x: origin.x, y: origin.y)
         drawing.scaleBy(x: 1 / layout.sx, y: 1 / layout.sy)
+        if !model.mosaicBounds.isEmpty {
+            let coverage = Path { path in
+                for bounds in model.mosaicBounds { path.addRect(bounds) }
+            }
+            if let preview = model.mosaicPreview {
+                var background = drawing
+                background.clip(to: coverage)
+                background.blendMode = .copy
+                background.draw(Image(decorative: preview.image, scale: 1).interpolation(.none), in: preview.bounds)
+            } else {
+                drawing.fill(coverage, with: .color(.black))
+            }
+        }
         var grips = context
         grips.clip(to: Path(rect))
         var handles: [CGPoint] = []
@@ -683,6 +832,10 @@ struct CaptureEditor: View {
                     drawing.stroke(annotationPath(points, indices: [0, 2, 4, 6], closed: true),
                                    with: .color(color), lineWidth: item.width)
                     if item.selected != 0 { handles = points.map(\.point) }
+                case (KIKI_SHAPE_MOSAIC, 8) where item.selected != 0:
+                    let outline = annotationPath(points, indices: [0, 2, 4, 6], closed: true)
+                    drawing.stroke(outline, with: .color(accent), lineWidth: max(layout.sx, layout.sy))
+                    handles = points.map(\.point)
                 case (KIKI_SHAPE_PEN, 1...):
                     let highlighted = item.selected != 0 && model.flags & KIKI_DRAG_ACTIVE == 0
                     if points.count == 1 {
@@ -806,6 +959,7 @@ extension Color {
 private struct SelectionPointer: NSViewRepresentable {
     let onDrag: (Int, CGPoint) -> Void
     let onHover: (CGPoint?) -> Void
+    let onScroll: (NSEvent) -> Bool
 
     func makeNSView(context: Context) -> PointerView {
         let view = PointerView()
@@ -816,11 +970,13 @@ private struct SelectionPointer: NSViewRepresentable {
     func updateNSView(_ view: PointerView, context: Context) {
         view.onDrag = onDrag
         view.onHover = onHover
+        view.onScroll = onScroll
     }
 
     final class PointerView: NSView {
         var onDrag: ((Int, CGPoint) -> Void)?
         var onHover: ((CGPoint?) -> Void)?
+        var onScroll: ((NSEvent) -> Bool)?
         private var hoverArea: NSTrackingArea?
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -828,6 +984,9 @@ private struct SelectionPointer: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) { send(KIKI_DRAG_BEGIN, event) }
         override func mouseDragged(with event: NSEvent) { send(KIKI_DRAG_UPDATE, event) }
         override func mouseUp(with event: NSEvent) { send(KIKI_DRAG_END, event) }
+        override func scrollWheel(with event: NSEvent) {
+            if onScroll?(event) != true { super.scrollWheel(with: event) }
+        }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()

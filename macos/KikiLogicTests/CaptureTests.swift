@@ -1017,6 +1017,134 @@ struct CaptureTests {
         #expect(try Data(contentsOf: other) == Data(contentsOf: edited))
     }
 
+    @Test func mosaicMovementResizeAndGranularityUpdateTheRealEditor() async throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        #expect(throws: EngineFailure.invalid) { try engine.edit(session: session, action: KIKI_MOSAIC) }
+        var settings = ScreenshotPreferences()
+        settings.set(.mosaic, enabled: true)
+        try engine.applyCapturePreferences(session: session, settings)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: settings, outputTasks: OutputTasks())
+        defer { model.invalidate() }
+        model.onMosaicSizeChanged = { settings.mosaicSize = $0 }
+        func dragModel(_ start: CGPoint, _ end: CGPoint) {
+            model.drag(KIKI_DRAG_BEGIN, point: start)
+            model.drag(KIKI_DRAG_END, point: end)
+        }
+
+        model.perform(.fullScreen)
+        model.perform(.mosaic)
+        #expect(model.mosaicSize == 12)
+        dragModel(CGPoint(x: 14, y: 15), CGPoint(x: 40, y: 37))
+        #expect(model.mosaicBounds == [CGRect(x: 14, y: 15, width: 26, height: 22)])
+        let first = try engine.export(session: session).render()
+        #expect(try rgba(first, x: 14, y: 15) == [100, 21, 20, 255])
+
+        dragModel(CGPoint(x: 27, y: 26), CGPoint(x: 47, y: 34))
+        #expect(model.mosaicBounds == [CGRect(x: 34, y: 23, width: 26, height: 22)])
+        let moved = try engine.export(session: session).render()
+        #expect(try rgba(moved, x: 14, y: 15) == [100, 15, 14, 255])
+
+        dragModel(CGPoint(x: 60, y: 45), CGPoint(x: 68, y: 53))
+        let resized = CGRect(x: 34, y: 23, width: 34, height: 30)
+        #expect(model.mosaicBounds == [resized])
+        model.setParameterValue(6)
+        model.setParameterValue(8)
+        model.finishSizeAdjustment()
+        #expect(model.mosaicBounds == [resized] && model.mosaicSize == 8)
+        model.perform(.undo)
+        #expect(model.mosaicBounds == [resized])
+        #expect(model.annotations?.items.first?.width == 12)
+        #expect(settings.mosaicSize == 8)
+        model.perform(.redo)
+        #expect(model.annotations?.items.first?.width == 8)
+        let scroll = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                          wheel1: 1, wheel2: 0, wheel3: 0))
+        #expect(model.scrollMosaic(try #require(NSEvent(cgEvent: scroll))))
+        #expect(model.mosaicSize == 9 && model.mosaicBounds == [resized])
+        model.perform(.undo)
+        #expect(model.mosaicSize == 8)
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while model.mosaicPreview == nil && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let preview = try #require(model.mosaicPreview)
+        #expect(preview.bounds == resized)
+        #expect(try rgba(preview.image, x: 0, y: 0) == [100, 27, 38, 255])
+        let frame = try #require(frames.first)
+        let frozen = try #require(frame.makeImage())
+        let canvas = CaptureEditor(model: model, image: frozen, frame: frame, safeArea: frame.bounds)
+        for (scheme, scale) in [(ColorScheme.light, CGFloat(1)), (.dark, 2)] {
+            let renderer = ImageRenderer(content: canvas.canvas(colorScheme: scheme))
+            renderer.scale = scale
+            let bitmap = try #require(renderer.cgImage)
+            let mosaic = try rgba(bitmap, x: Int(39 * scale), y: Int(28 * scale))
+            let restored = try rgba(bitmap, x: Int(14 * scale), y: Int(15 * scale))
+            #expect(mosaic == [100, 27, 38, 255])
+            #expect(restored == [100, 15, 14, 255])
+        }
+        model.perform(.delete)
+        #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
+    }
+
+    @Test func overlappingMosaicsReadFrozenPixelsAndStayBelowInkInPNG() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        _ = try engine.takeDesktop(session: session)
+        var preferences = ScreenshotPreferences()
+        preferences.set(.mosaic, enabled: true)
+        try engine.applyCapturePreferences(session: session, preferences)
+        try engine.edit(session: session, action: KIKI_FULL_SCREEN, display: 42)
+        try engine.edit(session: session, action: KIKI_ARROW)
+        try drag(engine, session, from: CGPoint(x: 12, y: 29), to: CGPoint(x: 75, y: 29))
+        try engine.edit(session: session, action: KIKI_MOSAIC)
+        try drag(engine, session, from: CGPoint(x: 12, y: 12), to: CGPoint(x: 46, y: 36))
+        try drag(engine, session, from: CGPoint(x: 58, y: 18), to: CGPoint(x: 20, y: 38))
+        try engine.setMosaicSize(session: session, size: 8)
+        #expect(throws: EngineFailure.invalid) { try engine.setMosaicSize(session: session, size: 65) }
+        let snapshot = try #require(try engine.mosaicPreview(session: session))
+        let preview = try #require(try snapshot.renderMosaics())
+        #expect(preview.bounds == CGRect(x: 12, y: 12, width: 46, height: 26))
+        #expect(try rgba(preview.image, x: 9, y: 7) == [100, 22, 24, 255])
+        let path = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try engine.export(session: session).encode(cornerRadius: 8).save(to: path.path)
+        let image = try decode(Data(contentsOf: path))
+        #expect(try rgba(image, x: 21, y: 19) == rgba(preview.image, x: 9, y: 7))
+        #expect(try rgba(image, x: 32, y: 29).prefix(3) == [255, 59, 64])
+        #expect(try rgba(image, x: 0, y: 0) == [0, 0, 0, 0])
+    }
+
+    @Test func mosaicCrossesDisplayTilesWithoutFillingGapsAndClipsAtSelectionEdge() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture(withGap: true)
+        _ = try engine.takeDesktop(session: session)
+        var preferences = ScreenshotPreferences()
+        preferences.set(.mosaic, enabled: true)
+        preferences.mosaicSize = 64
+        try engine.applyCapturePreferences(session: session, preferences)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 120, y: 100))
+        try engine.edit(session: session, action: KIKI_MOSAIC)
+        try drag(engine, session, from: CGPoint(x: -5, y: 20), to: CGPoint(x: 25, y: 48))
+        let composed = try engine.export(session: session).render()
+        #expect(try rgba(composed, x: 195, y: 41) == [113, 40, 10, 255])
+        #expect(try rgba(composed, x: 245, y: 41) == [113, 40, 10, 255])
+        #expect(try rgba(composed, x: 220, y: 41) == [0, 0, 0, 0])
+        try drag(engine, session, from: CGPoint(x: 120, y: 50), to: CGPoint(x: 23, y: 50))
+        let clipped = try engine.export(session: session).render()
+        let preview = try #require(try engine.mosaicPreview(session: session)?.renderMosaics())
+        #expect(clipped.width == 246 && preview.image.width == 56)
+        #expect(try rgba(clipped, x: 245, y: 41) == [96, 40, 10, 255])
+        #expect(try rgba(preview.image, x: 55, y: 1) == rgba(clipped, x: 245, y: 41))
+        #expect(try rgba(clipped, x: 220, y: 41) == [0, 0, 0, 0])
+        try drag(engine, session, from: CGPoint(x: 23, y: 50), to: CGPoint(x: 120, y: 50))
+        #expect(try rgba(engine.export(session: session).render(), x: 245, y: 41) == [113, 40, 10, 255])
+    }
+
     private func liveTextEditor(_ content: String, preferences: ScreenshotPreferences = ScreenshotPreferences())
         throws -> (CaptureEditorModel, CaptureTextView) {
         let engine = try RustEngineClient()

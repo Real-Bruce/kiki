@@ -37,6 +37,7 @@ pub(crate) enum Kind {
     Rectangle = 2,
     Pen = 3,
     Text = 4,
+    Mosaic = 5,
 }
 
 #[repr(C)]
@@ -55,6 +56,7 @@ pub(crate) struct Annotations {
     pub items: Vec<Annotation>,
     pub vertices: Vec<Vertex>,
     pub texts: Vec<TextDrawing>,
+    pub mosaics: Vec<(PixelRect, u16)>,
 }
 
 pub(crate) struct TextDrawing {
@@ -138,7 +140,7 @@ impl Annotations {
                 self.vertices.extend([a.into(), tip, stem, left, right]);
                 Kind::Arrow
             }
-            Shape::Rectangle(bounds) => {
+            Shape::Rectangle(bounds) | Shape::Mosaic { bounds, .. } => {
                 let bounds = project_rect(*bounds, layout);
                 if bounds.size().is_none() {
                     return Ok(());
@@ -146,7 +148,11 @@ impl Annotations {
                 self.reserve(8)?;
                 self.vertices
                     .extend(Selection::handles(bounds).map(Vertex::from));
-                Kind::Rectangle
+                if matches!(object.shape, Shape::Mosaic { .. }) {
+                    Kind::Mosaic
+                } else {
+                    Kind::Rectangle
+                }
             }
             Shape::Pen(points) => {
                 if points.is_empty() {
@@ -212,7 +218,10 @@ impl Annotations {
         self.items.push(Annotation {
             first,
             count: self.vertices.len() - first,
-            width: f64::from(object.style.width),
+            width: match object.shape {
+                Shape::Mosaic { size, .. } => f64::from(size),
+                _ => f64::from(object.style.width),
+            },
             rgb: rgb(object.style.color),
             kind,
             selected: u32::from(selected),

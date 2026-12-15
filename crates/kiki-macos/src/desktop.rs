@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use kiki_core::{geometry::PixelRect, selection::PixelPoint};
+use kiki_core::{geometry::PixelRect, image::for_each_mosaic_tile, selection::PixelPoint};
 
 use crate::{
     engine::Status,
@@ -305,36 +305,75 @@ pub(crate) struct Tile {
     pub(crate) destination: PixelRect,
 }
 
+impl Tile {
+    fn sample_coordinate(index: usize, source: usize, destination: usize) -> usize {
+        (index * 2 + 1) * source / (destination * 2)
+    }
+
+    fn source_row(&self, y: i32) -> &[u8] {
+        let width = (self.source.right - self.source.left) as usize;
+        let height = (self.source.bottom - self.source.top) as usize;
+        let destination_height = (self.destination.bottom - self.destination.top) as usize;
+        let row = Self::sample_coordinate(
+            (y - self.destination.top) as usize,
+            height,
+            destination_height,
+        );
+        let start = (self.source.top as usize + row) * self.frame.row_bytes as usize
+            + self.source.left as usize * 4;
+        &self.frame.bytes[start..start + width * 4]
+    }
+
+    fn source_column(&self, x: i32) -> usize {
+        Self::sample_coordinate(
+            (x - self.destination.left) as usize,
+            (self.source.right - self.source.left) as usize,
+            (self.destination.right - self.destination.left) as usize,
+        ) * 4
+    }
+}
+
 pub(crate) struct Plan {
     pub(crate) layout: RenderLayout,
     pub(crate) tiles: Vec<Tile>,
 }
 
 impl Plan {
-    /// Copy the display tiles over an initialized bitmap. Leave uncovered pixels as supplied.
-    pub(crate) fn crop_into(&self, pixels: &mut [u8]) -> Result<(), Status> {
-        let (stride, length) = packed_bgra_layout(self.layout.width, self.layout.height)?;
-        if pixels.len() != length {
+    pub(crate) fn bounds(&self) -> PixelRect {
+        PixelRect {
+            left: 0,
+            top: 0,
+            right: self.layout.width as i32,
+            bottom: self.layout.height as i32,
+        }
+    }
+
+    /// Copy the intersecting display pixels, preserving their sampling on the full output grid.
+    pub(crate) fn crop_into(&self, region: PixelRect, pixels: &mut [u8]) -> Result<(), Status> {
+        let (width, height) = region.size().ok_or(Status::Invalid)?;
+        let (stride, length) = packed_bgra_layout(width, height)?;
+        if pixels.len() != length || self.bounds().intersection(region) != Some(region) {
             return Err(Status::Invalid);
         }
         let stride = stride as usize;
         for tile in &self.tiles {
-            let (sw, sh) = tile.source.size().ok_or(Status::Invalid)?;
-            let (dw, dh) = tile.destination.size().ok_or(Status::Invalid)?;
-            let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
-            let from_stride = tile.frame.row_bytes as usize;
-            for row in 0..dh {
-                let src = (tile.source.top as usize + (row * 2 + 1) * sh / (dh * 2)) * from_stride
-                    + tile.source.left as usize * 4;
-                let dst = (tile.destination.top as usize + row) * stride
-                    + tile.destination.left as usize * 4;
-                let input = &tile.frame.bytes[src..src + sw * 4];
-                let output = &mut pixels[dst..dst + dw * 4];
-                if sw == dw {
-                    output.copy_from_slice(input);
+            let Some(area) = tile.destination.intersection(region) else {
+                continue;
+            };
+            let length = (area.right - area.left) as usize * 4;
+            for y in area.top..area.bottom {
+                let dst =
+                    (y - region.top) as usize * stride + (area.left - region.left) as usize * 4;
+                let input = tile.source_row(y);
+                let output = &mut pixels[dst..dst + length];
+                if tile.source.right - tile.source.left
+                    == tile.destination.right - tile.destination.left
+                {
+                    let start = tile.source_column(area.left);
+                    output.copy_from_slice(&input[start..start + length]);
                 } else {
-                    for (column, pixel) in output.chunks_exact_mut(4).enumerate() {
-                        let from = ((column * 2 + 1) * sw / (dw * 2)) * 4;
+                    for (x, pixel) in (area.left..area.right).zip(output.chunks_exact_mut(4)) {
+                        let from = tile.source_column(x);
                         pixel.copy_from_slice(&input[from..from + 4]);
                     }
                 }
@@ -343,11 +382,60 @@ impl Plan {
         Ok(())
     }
 
+    pub(crate) fn pixelate(
+        &self,
+        region: PixelRect,
+        pixels: &mut [u8],
+        mosaics: &[(PixelRect, u16)],
+    ) {
+        let stride = (region.right - region.left) as usize * 4;
+        for &(bounds, size) in mosaics {
+            for_each_mosaic_tile(bounds, self.bounds(), region, size, |sample, write| {
+                let Some(color) = self.mosaic_color(sample) else {
+                    return;
+                };
+                let bytes = (write.right - write.left) as usize * 4;
+                for y in write.top..write.bottom {
+                    let start = (y - region.top) as usize * stride
+                        + (write.left - region.left) as usize * 4;
+                    for pixel in pixels[start..start + bytes].chunks_exact_mut(4) {
+                        let alpha = u32::from(pixel[3]);
+                        for channel in 0..3 {
+                            pixel[channel] = ((color[channel] * alpha + 127) / 255) as u8;
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    fn mosaic_color(&self, sample: PixelRect) -> Option<[u32; 3]> {
+        let mut sums = [0u32; 3];
+        let mut alpha = 0u32;
+        for tile in &self.tiles {
+            let Some(area) = tile.destination.intersection(sample) else {
+                continue;
+            };
+            for y in area.top..area.bottom {
+                let input = tile.source_row(y);
+                for x in area.left..area.right {
+                    let from = tile.source_column(x);
+                    for channel in 0..3 {
+                        sums[channel] += u32::from(input[from + channel]);
+                    }
+                    alpha += u32::from(input[from + 3]);
+                }
+            }
+        }
+        // The capture channels are already premultiplied. Recover their weighted mean.
+        (alpha != 0).then(|| sums.map(|sum| (sum * 255 + alpha / 2) / alpha))
+    }
+
     #[cfg(test)]
     fn pixels(&self) -> Result<Vec<u8>, Status> {
         let (_, length) = packed_bgra_layout(self.layout.width, self.layout.height)?;
         let mut pixels = vec![0; length];
-        self.crop_into(&mut pixels)?;
+        self.crop_into(self.bounds(), &mut pixels)?;
         Ok(pixels)
     }
 }
@@ -378,6 +466,27 @@ mod tests {
     fn pixel(bytes: &[u8], width: usize, x: usize, y: usize) -> &[u8] {
         let offset = (y * width + x) * 4;
         &bytes[offset..offset + 4]
+    }
+
+    #[test]
+    fn mosaic_weights_premultiplied_samples_and_preserves_each_pixels_alpha() {
+        let bounds = PointRect::from_size(0., 0., 2., 2.).unwrap();
+        let desktop = Desktop::new(
+            vec![frame(1, bounds, 2, 2, |x, _| {
+                if x == 0 {
+                    [0, 0, 120, 128]
+                } else {
+                    [0, 0, 60, 255]
+                }
+            })],
+            None,
+        )
+        .unwrap();
+        let plan = desktop.plan(desktop_rect(bounds).unwrap()).unwrap();
+        let mut pixels = plan.pixels().unwrap();
+        plan.pixelate(plan.bounds(), &mut pixels, &[(plan.bounds(), 2)]);
+        assert_eq!(pixel(&pixels, 2, 0, 0), &[0, 0, 60, 128]);
+        assert_eq!(pixel(&pixels, 2, 1, 0), &[0, 0, 120, 255]);
     }
 
     #[test]

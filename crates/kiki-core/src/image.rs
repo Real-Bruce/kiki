@@ -166,58 +166,35 @@ impl Image {
     /// in the frozen source. Clip writes independently of the tile grid so
     /// changing the selection cannot change the color of a visible tile.
     pub fn pixelate(&mut self, source: &Self, bounds: PixelRect, size: u16) {
-        let Some(area) = bounds.intersection(source.bounds) else {
-            return;
-        };
-        let Some(visible) = area.intersection(self.bounds) else {
-            return;
-        };
-        let (min, max) = CaptureParameter::MosaicSize.bounds();
-        let size = i64::from(size.clamp(min, max));
-        let axis = |anchor: i32, start: i32, end: i32| {
-            let first = i64::from(start) - (i64::from(start) - i64::from(anchor)) % size;
-            (first..i64::from(end)).step_by(size as usize)
-        };
-        for y in axis(bounds.top, visible.top, visible.bottom) {
-            for x in axis(bounds.left, visible.left, visible.right) {
-                let tile = PixelRect {
-                    left: x.max(i64::from(area.left)) as i32,
-                    top: y.max(i64::from(area.top)) as i32,
-                    right: (x + size).min(i64::from(area.right)) as i32,
-                    bottom: (y + size).min(i64::from(area.bottom)) as i32,
-                };
-                let mut sum = [0u32; 3];
-                let mut weight = 0u32;
-                for row in tile.top..tile.bottom {
-                    for pixel in source.row(tile, row).chunks_exact(4) {
-                        let alpha = u32::from(pixel[3]);
-                        weight += alpha;
-                        for channel in 0..3 {
-                            sum[channel] += u32::from(pixel[channel]) * alpha;
-                        }
-                    }
-                }
-                if weight == 0 {
-                    continue;
-                }
-                let color = sum.map(|channel| ((channel + weight / 2) / weight) as u8);
-                let Some(write) = tile.intersection(visible) else {
-                    continue;
-                };
-                for row in write.top..write.bottom {
-                    let range = self.row_range(write, row);
-                    for (dst, src) in self.pixels[range]
-                        .chunks_exact_mut(4)
-                        .zip(source.row(write, row).chunks_exact(4))
-                    {
-                        if src[3] != 0 {
-                            dst[..3].copy_from_slice(&color);
-                            dst[3] = src[3];
-                        }
+        for_each_mosaic_tile(bounds, source.bounds, self.bounds, size, |tile, write| {
+            let mut sum = [0u32; 3];
+            let mut weight = 0u32;
+            for row in tile.top..tile.bottom {
+                for pixel in source.row(tile, row).chunks_exact(4) {
+                    let alpha = u32::from(pixel[3]);
+                    weight += alpha;
+                    for channel in 0..3 {
+                        sum[channel] += u32::from(pixel[channel]) * alpha;
                     }
                 }
             }
-        }
+            if weight == 0 {
+                return;
+            }
+            let color = sum.map(|channel| ((channel + weight / 2) / weight) as u8);
+            for row in write.top..write.bottom {
+                let range = self.row_range(write, row);
+                for (dst, src) in self.pixels[range]
+                    .chunks_exact_mut(4)
+                    .zip(source.row(write, row).chunks_exact(4))
+                {
+                    if src[3] != 0 {
+                        dst[..3].copy_from_slice(&color);
+                        dst[3] = src[3];
+                    }
+                }
+            }
+        });
     }
 
     fn row_range(&self, area: PixelRect, row: i32) -> std::ops::Range<usize> {
@@ -254,6 +231,41 @@ impl Image {
                 pixel.fill(0);
             }
         });
+    }
+}
+
+/// Visit each tile's sample area and its clipped write area on the object's pixel grid.
+pub fn for_each_mosaic_tile(
+    bounds: PixelRect,
+    source: PixelRect,
+    clip: PixelRect,
+    size: u16,
+    mut visit: impl FnMut(PixelRect, PixelRect),
+) {
+    let Some(area) = bounds.intersection(source) else {
+        return;
+    };
+    let Some(visible) = area.intersection(clip) else {
+        return;
+    };
+    let (min, max) = CaptureParameter::MosaicSize.bounds();
+    let size = i64::from(size.clamp(min, max));
+    let axis = |anchor: i32, start: i32, end: i32| {
+        let first = i64::from(start) - (i64::from(start) - i64::from(anchor)) % size;
+        (first..i64::from(end)).step_by(size as usize)
+    };
+    for y in axis(bounds.top, visible.top, visible.bottom) {
+        for x in axis(bounds.left, visible.left, visible.right) {
+            let tile = PixelRect {
+                left: x.max(i64::from(area.left)) as i32,
+                top: y.max(i64::from(area.top)) as i32,
+                right: (x + size).min(i64::from(area.right)) as i32,
+                bottom: (y + size).min(i64::from(area.bottom)) as i32,
+            };
+            if let Some(write) = tile.intersection(visible) {
+                visit(tile, write);
+            }
+        }
     }
 }
 

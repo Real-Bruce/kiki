@@ -2,10 +2,23 @@ import AppKit
 import SwiftUI
 
 enum AnnotationSize {
-    case stroke, text
+    case stroke, text, mosaic
 
-    var label: String { self == .text ? "字号" : "线宽" }
-    var range: ClosedRange<Int> { self == .text ? 8...256 : 1...64 }
+    var label: String {
+        switch self {
+        case .stroke: return "线宽"
+        case .text: return "字号"
+        case .mosaic: return "颗粒大小"
+        }
+    }
+
+    var range: ClosedRange<Int> {
+        switch self {
+        case .stroke: return 1...64
+        case .text: return 8...256
+        case .mosaic: return 2...64
+        }
+    }
     var sliderRange: ClosedRange<Double> { Double(range.lowerBound)...Double(range.upperBound) }
 }
 

@@ -195,9 +195,11 @@ struct KikiSettings: View {
             }
             if screenshot.tools != 0 {
                 Section("默认标注样式") {
-                    LabeledContent("标注颜色") {
-                        AnnotationPalette(selection: screenshot.color) { rgb in
-                            preferences.update { $0.screenshot.color = rgb }
+                    if DrawingTool.allCases.contains(where: { $0 != .mosaic && screenshot.includes($0) }) {
+                        LabeledContent("标注颜色") {
+                            AnnotationPalette(selection: screenshot.color) { rgb in
+                                preferences.update { $0.screenshot.color = rgb }
+                            }
                         }
                     }
                     ForEach(DrawingTool.allCases.filter(screenshot.includes), id: \.self) { tool in
@@ -327,6 +329,9 @@ struct KikiSettings: View {
                 Text("在选区内标注后，按回车复制并用 ⌘V 粘贴。按 ⌘S 保存，或按 ⇧⌘P 贴图。")
                 Button("查看编辑快捷键") { open(.shortcuts) }
                 Button("查看贴图操作") { open(.pinned) }
+                if preferences.values.screenshot.includes(.mosaic) {
+                    Text("拖出马赛克区域后，可拖动内部或控制点。滚轮与颗粒大小滑块用于调节颗粒。")
+                }
             }
         }
     }

@@ -24,6 +24,7 @@ const TEXT_STYLE_INDEX: usize = 3;
 pub(crate) struct CapturePreferences {
     pub rgb: u32,
     pub text_size: u16,
+    pub mosaic_size: u16,
     pub rectangle_width: u8,
     pub arrow_width: u8,
     pub pen_width: u8,
@@ -102,12 +103,14 @@ impl Document {
             preferences.pen_width,
         ];
         let (min_text, max_text) = CaptureParameter::TextSize.bounds();
-        if preferences.tools > 0b1111
+        let (min_mosaic, max_mosaic) = CaptureParameter::MosaicSize.bounds();
+        if preferences.tools > 0b1_1111
             || preferences.rgb > 0xFF_FF_FF
             || !widths
                 .iter()
                 .all(|width| (MIN_STROKE_WIDTH..=MAX_STROKE_WIDTH).contains(width))
             || !(min_text..=max_text).contains(&preferences.text_size)
+            || !(min_mosaic..=max_mosaic).contains(&preferences.mosaic_size)
         {
             return Err(Status::Invalid);
         }
@@ -119,6 +122,7 @@ impl Document {
             style.width = f32::from(width);
         }
         self.editor.text_size = preferences.text_size;
+        self.editor.mosaic_size = preferences.mosaic_size;
         self.tools = preferences.tools;
         self.editor.tool = Tool::Select;
         Ok(())
@@ -154,9 +158,21 @@ impl Document {
                 self.pen_limit = false;
                 self.editor.finish_parameter_adjustment();
                 let radius = (5.0 * UNITS_PER_POINT) as i32;
+                let resize_selection = self.selection.resize_at(point, radius).is_some();
+                // At a shared edge the selected mosaic's grip can still be dragged.
+                if resize_selection
+                    && !move_selection
+                    && self.editor.tool == Tool::Mosaic
+                    && let Some(hit @ ObjectHit::Handle(_, _)) = self.annotation_hit(point)?
+                {
+                    self.editor
+                        .begin_at(point, Some(hit))
+                        .map_err(|_| Status::Failed)?;
+                    return Ok(());
+                }
                 if !move_selection
-                    && (self.stroke_tool() || self.editor.tool == Tool::Text)
-                    && self.selection.resize_at(point, radius).is_none()
+                    && (self.stroke_tool() || matches!(self.editor.tool, Tool::Text | Tool::Mosaic))
+                    && !resize_selection
                     && self
                         .selection
                         .rect
@@ -454,7 +470,7 @@ impl Document {
         };
         let handle_at = |index, shape: &Shape| match shape {
             Shape::Arrow(a, b) => nearest_handle(index, &[layout.pixel(*a), layout.pixel(*b)]),
-            Shape::Rectangle(rect) => {
+            Shape::Rectangle(rect) | Shape::Mosaic { bounds: rect, .. } => {
                 nearest_handle(index, &Selection::handles(project_rect(*rect, layout)))
             }
             _ => None,
@@ -475,6 +491,10 @@ impl Document {
             let shape = match &object.shape {
                 Shape::Arrow(a, b) => Shape::Arrow(layout.pixel(*a), layout.pixel(*b)),
                 Shape::Rectangle(rect) => Shape::Rectangle(project_rect(*rect, layout)),
+                Shape::Mosaic { bounds, size } => Shape::Mosaic {
+                    bounds: project_rect(*bounds, layout),
+                    size: *size,
+                },
                 Shape::Pen(points) => {
                     let mut pixels = Vec::new();
                     pixels
@@ -526,6 +546,7 @@ impl Document {
             6 => self.toggle_tool(Tool::Rectangle, 1)?,
             7 => self.toggle_tool(Tool::Pen, 4)?,
             8 => self.toggle_tool(Tool::Text, 8)?,
+            9 => self.toggle_tool(Tool::Mosaic, 16)?,
             _ => return Err(Status::Invalid),
         }
         Ok(())
@@ -631,6 +652,22 @@ impl Document {
         Ok(())
     }
 
+    pub(crate) fn current_mosaic_size(&self) -> u16 {
+        self.editor.current_mosaic_size()
+    }
+
+    pub(crate) fn set_mosaic_size(&mut self, size: u16) -> Result<(), Status> {
+        let (min, max) = CaptureParameter::MosaicSize.bounds();
+        if self.editor.tool != Tool::Mosaic || !(min..=max).contains(&size) {
+            return Err(Status::Invalid);
+        }
+        if self.drag_in_progress() {
+            return Err(Status::Busy);
+        }
+        self.editor.set_mosaic_size(size);
+        Ok(())
+    }
+
     pub(crate) fn annotation_color(&mut self, color: [u8; 3]) -> Result<(), Status> {
         if self.drag_in_progress() {
             return Err(Status::Busy);
@@ -666,10 +703,23 @@ impl Document {
             | (u32::from(self.editor.active()) << 6)
             | (u32::from(self.editor.tool == Tool::Text) << 7)
             | (u32::from(self.text_draft.is_some()) << 8)
+            | (u32::from(self.editor.tool == Tool::Mosaic) << 9)
     }
 
     pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {
         self.render_annotations(layout, None)
+    }
+
+    pub(crate) fn mosaics(&self, layout: RenderLayout) -> Result<Vec<(PixelRect, u16)>, Status> {
+        let mut mosaics = Vec::new();
+        for (bounds, size) in self.editor.mosaics() {
+            let projected = project_rect(bounds, layout);
+            if projected.size().is_some() {
+                mosaics.try_reserve(1).map_err(|_| Status::TooLarge)?;
+                mosaics.push((projected, size));
+            }
+        }
+        Ok(mosaics)
     }
 
     pub(crate) fn export(&self, text: Option<&str>) -> Result<(Plan, Annotations), Status> {
@@ -687,7 +737,8 @@ impl Document {
         let live = live.as_ref().filter(
             |object| matches!(&object.shape, Shape::Text { content, .. } if !content.is_empty()),
         );
-        let annotations = self.render_annotations(plan.layout, live)?;
+        let mut annotations = self.render_annotations(plan.layout, live)?;
+        annotations.mosaics = self.mosaics(plan.layout)?;
         Ok((plan, annotations))
     }
 

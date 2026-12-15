@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use kiki_core::{
     config::{MAX_CORNER_RADIUS, OutputFormat},
+    geometry::PixelRect,
     image::for_each_rounded_corner_pixel,
 };
 use objc2::{
@@ -59,7 +60,53 @@ unsafe extern "C" {
 
 impl Export {
     pub(crate) fn render(&self, corner_radius: u16) -> Result<CFRetained<CGImage>, Status> {
-        let (width, height) = (self.plan.layout.width, self.plan.layout.height);
+        let (context, stride, length) = self.background(self.plan.bounds())?;
+        if !self.annotations.items.is_empty() {
+            self.draw_annotations(&context)?;
+        }
+        if corner_radius > 0 {
+            let data =
+                NonNull::new(CGBitmapContextGetData(Some(&context))).ok_or(Status::Failed)?;
+            // SAFETY: Drawing has returned, and this thread owns the context. The mutable borrow
+            // ends before the resulting image is created from this backing.
+            let pixels: &mut [u8] =
+                unsafe { std::slice::from_raw_parts_mut(data.cast().as_ptr(), length) };
+            for_each_rounded_corner_pixel(
+                self.plan.layout.width as usize,
+                self.plan.layout.height as usize,
+                corner_radius.min(MAX_CORNER_RADIUS),
+                |x, y, coverage| {
+                    let offset = y * stride as usize + x * 4;
+                    // Mask RGB and alpha together because the bitmap is premultiplied.
+                    for channel in &mut pixels[offset..offset + 4] {
+                        *channel = (f64::from(*channel) * coverage).round() as u8;
+                    }
+                },
+            );
+        }
+        CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)
+    }
+
+    pub(crate) fn render_mosaics(&self) -> Result<(PixelRect, CFRetained<CGImage>), Status> {
+        let bounds = self
+            .annotations
+            .mosaics
+            .iter()
+            .filter_map(|(bounds, _)| self.plan.bounds().intersection(*bounds))
+            .reduce(|a, b| PixelRect {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            })
+            .ok_or(Status::Pending)?;
+        let (context, _, _) = self.background(bounds)?;
+        let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)?;
+        Ok((bounds, image))
+    }
+
+    fn background(&self, region: PixelRect) -> Result<(CFRetained<CGContext>, u32, usize), Status> {
+        let (width, height) = region.size().ok_or(Status::Invalid)?;
         let (stride, length) = packed_bgra_layout(width, height)?;
         let space = srgb()?;
         // SAFETY: The dimensions and stride were checked. A null data pointer lets CoreGraphics
@@ -89,32 +136,11 @@ impl Export {
                 data.as_ptr().write_bytes(0, length);
                 std::slice::from_raw_parts_mut(data.as_ptr(), length)
             };
-            self.plan.crop_into(pixels)?;
+            self.plan.crop_into(region, pixels)?;
+            self.plan
+                .pixelate(region, pixels, &self.annotations.mosaics);
         }
-        if !self.annotations.items.is_empty() {
-            self.draw_annotations(&context)?;
-        }
-        if corner_radius > 0 {
-            let data =
-                NonNull::new(CGBitmapContextGetData(Some(&context))).ok_or(Status::Failed)?;
-            // SAFETY: Drawing has returned, and this thread owns the context. The mutable borrow
-            // ends before the resulting image is created from this backing.
-            let pixels: &mut [u8] =
-                unsafe { std::slice::from_raw_parts_mut(data.cast().as_ptr(), length) };
-            for_each_rounded_corner_pixel(
-                width as usize,
-                height as usize,
-                corner_radius.min(MAX_CORNER_RADIUS),
-                |x, y, coverage| {
-                    let offset = y * stride as usize + x * 4;
-                    // Mask RGB and alpha together because the bitmap is premultiplied.
-                    for channel in &mut pixels[offset..offset + 4] {
-                        *channel = (f64::from(*channel) * coverage).round() as u8;
-                    }
-                },
-            );
-        }
-        CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)
+        Ok((context, stride, length))
     }
 
     fn draw_annotations(&self, context: &CGContext) -> Result<(), Status> {
@@ -136,6 +162,9 @@ impl Export {
         }
         CGContext::clip(ctx);
         for annotation in &self.annotations.items {
+            if matches!(annotation.kind, Kind::Mosaic) {
+                continue; // The background has already been pixelated.
+            }
             if matches!(annotation.kind, Kind::Text) {
                 self.annotations.texts[annotation.text_index].draw(context)?;
                 continue;

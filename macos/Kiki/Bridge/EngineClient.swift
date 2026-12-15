@@ -43,6 +43,7 @@ final class CaptureAnnotations {
     var flags: Int { Int(view.flags) }
     var width: Int { Int(view.width) }
     var textSize: Int { Int(view.text_size) }
+    var mosaicSize: Int { Int(view.mosaic_size) }
     var rgb: UInt32 { view.rgb }
 
     func drawText(of item: KikiAnnotation, in context: CGContext) {
@@ -141,7 +142,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 10, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 11, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -224,6 +225,7 @@ final class RustEngineClient: EngineClient {
 
     func applyCapturePreferences(session: UInt64, _ preferences: ScreenshotPreferences) throws {
         let native = KikiCapturePreferences(rgb: preferences.color, text_size: preferences.textSize,
+            mosaic_size: preferences.mosaicSize,
             rectangle_width: preferences.rectangleWidth, arrow_width: preferences.arrowWidth,
             pen_width: preferences.penWidth, tools: preferences.tools)
         try EngineFailure.check(kiki_engine_apply_capture_preferences(handle, session, native))
@@ -235,6 +237,19 @@ final class RustEngineClient: EngineClient {
 
     func setTextSize(session: UInt64, size: UInt16) throws {
         try EngineFailure.check(kiki_engine_text_size(handle, session, size))
+    }
+
+    func setMosaicSize(session: UInt64, size: UInt16) throws {
+        try EngineFailure.check(kiki_engine_mosaic_size(handle, session, size))
+    }
+
+    func mosaicPreview(session: UInt64) throws -> CaptureExport? {
+        var snapshot: OpaquePointer?
+        let result = kiki_engine_mosaic_preview(handle, session, &snapshot)
+        if result == KIKI_PENDING { return nil }
+        try EngineFailure.check(result)
+        guard let snapshot else { throw EngineFailure.failed }
+        return CaptureExport(owning: snapshot)
     }
 
     func annotationColor(session: UInt64, rgb: UInt32) throws {
@@ -333,6 +348,23 @@ final class CaptureExport: @unchecked Sendable {
         guard let image else { throw EngineFailure.failed }
         return image.takeRetainedValue()
     }
+
+    func renderMosaics() throws -> MosaicPreview? {
+        var bounds = KikiSelection()
+        var image: Unmanaged<CGImage>?
+        let result = kiki_export_render_mosaics(handle, &bounds, &image)
+        if result == KIKI_PENDING { return nil }
+        try EngineFailure.check(result)
+        guard let image else { throw EngineFailure.failed }
+        let bitmap = image.takeRetainedValue()
+        guard let frame = bounds.bounds else { throw EngineFailure.failed }
+        return MosaicPreview(image: bitmap, bounds: frame)
+    }
+}
+
+struct MosaicPreview: Sendable {
+    let image: CGImage
+    let bounds: CGRect
 }
 
 extension CGImage {
