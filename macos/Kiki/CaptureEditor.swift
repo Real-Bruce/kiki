@@ -7,6 +7,20 @@ enum CaptureAction {
 
     static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .undo, .save, .copy, .cancel]
 
+    static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
+        toolbar.filter { $0.drawingTool.map(preferences.includes) ?? true }
+    }
+
+    var drawingTool: DrawingTool? {
+        switch self {
+        case .rectangle: return .rectangle
+        case .arrow: return .arrow
+        case .pen: return .pen
+        case .text: return .text
+        default: return nil
+        }
+    }
+
     var toolFlag: Int {
         switch self {
         case .rectangle: return KIKI_RECTANGLE_ACTIVE
@@ -67,6 +81,15 @@ enum CaptureAction {
     }
 }
 
+struct CaptureActionIcon: View {
+    let action: CaptureAction
+
+    var body: some View {
+        if let name = action.systemSymbol { Image(systemName: name) }
+        else { TextToolIcon() }
+    }
+}
+
 @MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
@@ -81,11 +104,16 @@ final class CaptureEditorModel: ObservableObject {
     let engine: RustEngineClient
     let session: UInt64
     let frames: [CaptureFrame]
+    let preferences: ScreenshotPreferences
+    let toolbarActions: [CaptureAction]
     private var hoverDisplay: UInt32?
     var moveSelection = false
     var chooseSavePath: (() async -> String?)?
     var onClose: (() -> Void)?
     var onBusyChange: ((Bool) -> Void)?
+    var onSaved: ((URL) -> Void)?
+    var onStrokeWidthChanged: ((DrawingTool, UInt8) -> Void)?
+    var onStrokeColorChanged: ((UInt32) -> Void)?
     private var outputTask: Task<Void, Never>?
     private var widthWheelTask: Task<Void, Never>?
     private var wheelRemainder = 0.0
@@ -97,10 +125,13 @@ final class CaptureEditorModel: ObservableObject {
     var strokeColor: UInt32 { annotations?.rgb ?? 0xFF3B40 }
     var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
 
-    init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32) {
+    init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32,
+         preferences: ScreenshotPreferences = ScreenshotPreferences()) {
         self.engine = engine
         self.session = session
         self.frames = frames
+        self.preferences = preferences
+        toolbarActions = CaptureAction.toolbar(for: preferences)
         controlDisplay = initialDisplay
     }
 
@@ -202,9 +233,11 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func setStrokeWidth(_ width: Int) {
-        guard !busy, hasStrokeTool, (1...64).contains(width), width != strokeWidth else { return }
+        guard !busy, hasStrokeTool, (1...64).contains(width), width != strokeWidth,
+              let tool = toolbarActions.first(where: { flags & $0.toolFlag != 0 })?.drawingTool else { return }
         do {
             try engine.strokeWidth(session: session, width: UInt8(width))
+            onStrokeWidthChanged?(tool, UInt8(width))
             try refresh()
         } catch {
             outputMessage = "线宽调整失败，请重试。"
@@ -223,6 +256,7 @@ final class CaptureEditorModel: ObservableObject {
         finishWidthAdjustment()
         do {
             try engine.strokeColor(session: session, rgb: rgb)
+            onStrokeColorChanged?(rgb)
             try refresh()
         } catch {
             outputMessage = "颜色调整失败，请重试。"
@@ -340,6 +374,7 @@ final class CaptureEditorModel: ObservableObject {
                 }.value
                 try Task.checkCancellation()
                 if action == .copy { try png.publish() }
+                if let path { onSaved?(URL(fileURLWithPath: path).deletingLastPathComponent()) }
                 completed = true
                 onClose?()
             } catch is CancellationError {
@@ -361,14 +396,8 @@ struct CaptureEditor: View {
     let frame: CaptureFrame
     let safeArea: CGRect
 
-    private static let palette: [(rgb: UInt32, label: String)] = [
-        (0xFF3B40, "红色"), (0xFF9500, "橙色"), (0xFFCC00, "黄色"), (0x34C759, "绿色"),
-        (0x007AFF, "蓝色"), (0xAF52DE, "紫色"), (0xFFFFFF, "白色"), (0x141414, "黑色"),
-    ]
-
     private var accent: Color {
-        colorScheme == .dark ? Color(red: 160 / 255, green: 206 / 255, blue: 187 / 255)
-                             : Color(red: 54 / 255, green: 95 / 255, blue: 86 / 255)
+        Color.kikiAccent(colorScheme)
     }
 
     var body: some View {
@@ -440,7 +469,7 @@ struct CaptureEditor: View {
                         .position(x: safeArea.midX, y: safeArea.minY + 35)
                         .allowsHitTesting(false)
                 }
-            } else if model.controlDisplay == frame.displayID && model.selection == nil {
+            } else if model.preferences.showsHints, model.controlDisplay == frame.displayID, model.selection == nil {
                 Text("单击选窗 · 拖动框选 · F 选整屏 · Esc 退出")
                     .font(.callout)
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -475,15 +504,12 @@ struct CaptureEditor: View {
 
     private var toolbarView: some View {
         HStack(spacing: 2) {
-            ForEach(CaptureAction.toolbar, id: \.self) { action in
-                if action == .undo || action == .save || action == .cancel {
+            ForEach(model.toolbarActions, id: \.self) { action in
+                if action == .save || action == .cancel || (action == .undo && model.toolbarActions.first != .undo) {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {
-                    Group {
-                        if let symbol = action.systemSymbol { Image(systemName: symbol) }
-                        else { TextToolIcon() }
-                    }
+                    CaptureActionIcon(action: action)
                         .frame(width: 35, height: 32)
                         .contentShape(Rectangle())
                         .background {
@@ -507,24 +533,7 @@ struct CaptureEditor: View {
 
     private var strokeParameters: some View {
         HStack(spacing: 7) {
-            HStack(spacing: 2) {
-                ForEach(Self.palette, id: \.rgb) { swatch in
-                    let selected = model.strokeColor == swatch.rgb
-                    Button { model.setStrokeColor(swatch.rgb) } label: {
-                        Circle().fill(Color(rgb: swatch.rgb))
-                            .overlay { Circle().strokeBorder(.primary.opacity(0.28)) }
-                            .frame(width: 12, height: 12)
-                            .padding(2)
-                            .overlay { Circle().strokeBorder(selected ? accent : .clear, lineWidth: 1.5) }
-                            .frame(width: 19, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(swatch.label)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help(swatch.label)
-                }
-            }
+            AnnotationPalette(selection: model.strokeColor, onSelect: model.setStrokeColor)
             Divider().frame(height: 15)
             Text("线宽")
                 .font(.caption)
@@ -555,7 +564,10 @@ struct CaptureEditor: View {
     }
 
     private func toolbarFrame(around rect: CGRect) -> CGRect {
-        let width = min(safeArea.width, model.hasStrokeTool ? 372 : 329)
+        let count = model.toolbarActions.count
+        let dividers = model.toolbarActions.first == .undo ? 2 : 3
+        let controlsWidth = CGFloat(count * 35 + (count - 1) * 2 + dividers * 7 + 14)
+        let width = min(safeArea.width, model.hasStrokeTool ? 372 : controlsWidth)
         let height: CGFloat = model.hasStrokeTool ? 76 : 42
         let gap: CGFloat = 10
         let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
@@ -675,7 +687,42 @@ private extension KikiVertex {
     var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
-private extension Color {
+struct AnnotationPalette: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let selection: UInt32
+    let onSelect: (UInt32) -> Void
+
+    private static let swatches: [(rgb: UInt32, label: String)] = [
+        (0xFF3B40, "红色"), (0xFF9500, "橙色"), (0xFFCC00, "黄色"), (0x34C759, "绿色"),
+        (0x007AFF, "蓝色"), (0xAF52DE, "紫色"), (0xFFFFFF, "白色"), (0x141414, "黑色"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.swatches, id: \.rgb) { swatch in
+                let selected = selection == swatch.rgb
+                Button { onSelect(swatch.rgb) } label: {
+                    Circle().fill(Color(rgb: swatch.rgb))
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.28)) }
+                        .frame(width: 12, height: 12)
+                        .padding(2)
+                        .overlay { Circle().strokeBorder(selected ? Color.kikiAccent(colorScheme) : .clear,
+                                                         lineWidth: 1.5) }
+                        .frame(width: 19, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(swatch.label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(swatch.label)
+            }
+        }
+    }
+}
+
+extension Color {
+    static func kikiAccent(_ scheme: ColorScheme) -> Color { Color(rgb: scheme == .dark ? 0xA0CEBB : 0x365F56) }
+
     init(rgb: UInt32) {
         self.init(red: Double((rgb >> 16) & 255) / 255,
                   green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)

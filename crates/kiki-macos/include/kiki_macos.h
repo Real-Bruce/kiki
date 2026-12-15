@@ -94,6 +94,13 @@ typedef struct KikiTextInput {
     size_t length;
 } KikiTextInput;
 
+typedef struct KikiCapturePreferences {
+    uint32_t rgb;
+    uint16_t text_size;
+    uint8_t rectangle_width, arrow_width, pen_width;
+    uint8_t tools; // Rectangle, arrow, pen and text use bits 0 through 3.
+} KikiCapturePreferences;
+
 typedef void (*KikiHotkeyCallback)(void);
 
 uint32_t kiki_abi_version(void);
@@ -117,6 +124,8 @@ KikiStatus kiki_frame_view(const KikiFrame *frame, KikiFrameView *view);
 void kiki_frame_release(const KikiFrame *frame);
 
 // Logical points use Quartz's top-left main-display origin; other displays may be negative.
+KikiStatus kiki_engine_apply_capture_preferences(KikiEngine *engine, uint64_t session,
+    KikiCapturePreferences preferences);
 KikiStatus kiki_engine_attach_display(KikiEngine *engine, uint64_t session, uint32_t display_id,
     double width, double height);
 KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase, double x, double y,

@@ -38,6 +38,7 @@ private struct KikiMenu: View {
 final class KikiDelegate: NSObject, NSApplicationDelegate {
     private static weak var active: KikiDelegate?
     let state = CaptureState(engine: try? RustEngineClient())
+    let preferences = PreferencesStore()
     private var settingsWindow: NSWindow?
     private var captureWindows: [UInt32: FreezeWindow] = [:]
     private var editor: CaptureEditorModel?
@@ -52,6 +53,14 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.active = self
         state.prepare(handler: Self.handleHotkey)
+        preferences.appearanceChanged = { appearance in
+            switch appearance {
+            case .system: NSApp.appearance = nil
+            case .light: NSApp.appearance = NSAppearance(named: .aqua)
+            case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+            }
+        }
+        Task { @MainActor in await preferences.load() }
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(invalidateCapture),
                               name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
@@ -73,6 +82,15 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         editor?.moveSelection = false
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard preferences.needsFlush else { return .terminateNow }
+        Task { @MainActor in
+            await preferences.flush()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Self.active = nil
         dismissCapture(restoreFocus: false)
@@ -84,13 +102,21 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     func showSettings(refreshPermission: Bool = true) {
         if refreshPermission { state.refreshPermission() }
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 554, height: 410),
+            let availableHeight = NSScreen.main?.visibleFrame.height ?? 710
+            let settings = KikiSettings(state: state, preferences: preferences, onStartCapture: { [weak self] in
+                self?.settingsWindow?.orderOut(nil)
+                self?.startCapture()
+            }, onShortcut: { [weak self] shortcut in
+                self?.state.changeShortcut(shortcut, handler: Self.handleHotkey)
+            })
+            let height = min(662, max(320, availableHeight - 48))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 554, height: height),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
             window.title = "kiki 设置"
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 400, height: 320)
-            window.contentView = NSHostingView(rootView: KikiSettings(state: state))
+            window.contentMinSize = NSSize(width: 410, height: 320)
+            window.contentView = NSHostingView(rootView: settings)
             window.center()
             settingsWindow = window
         }
@@ -106,6 +132,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             defer { captureTask = nil }
             do {
+                await preferences.load()
                 // Let the native menu close before freezing the desktop.
                 try await Task.sleep(for: .milliseconds(150))
                 let session = try state.begin()
@@ -141,7 +168,10 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         let initialDisplay = screens.first(where: { $0.frame.contains(initialPointer) })?.displayID
             ?? CGMainDisplayID()
         let client = try state.editorClient(for: session)
-        let model = CaptureEditorModel(engine: client, session: session, frames: frames, initialDisplay: initialDisplay)
+        let screenshot = preferences.values.screenshot
+        try client.applyCapturePreferences(session: session, screenshot)
+        let model = CaptureEditorModel(engine: client, session: session, frames: frames,
+                                       initialDisplay: initialDisplay, preferences: screenshot)
 
         for frame in frames {
             guard let screen = screens.first(where: { $0.displayID == frame.displayID }),
@@ -185,6 +215,15 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             guard let self, let model else { return nil }
             return await chooseSavePath(for: model.controlDisplay)
         }
+        model.onSaved = { [weak self] directory in
+            self?.preferences.update { $0.saveDirectory = directory.path }
+        }
+        model.onStrokeWidthChanged = { [weak self] tool, width in
+            self?.preferences.update { $0.screenshot[width: tool] = width }
+        }
+        model.onStrokeColorChanged = { [weak self] rgb in
+            self?.preferences.update { $0.screenshot.color = rgb }
+        }
         editor = model
         NSApp.activate()
         for window in captureWindows.values { window.orderFrontRegardless() }
@@ -198,6 +237,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
+        if let directory = preferences.values.saveDirectory {
+            panel.directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"

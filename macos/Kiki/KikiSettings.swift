@@ -4,52 +4,316 @@ import SwiftUI
 
 struct KikiSettings: View {
     @ObservedObject var state: CaptureState
+    @ObservedObject var preferences: PreferencesStore
+    let onStartCapture: () -> Void
+    let onShortcut: (CaptureShortcut) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var pane = SettingsPane.general
+    @State private var toolsExpanded = false
+    @State private var folderError = false
+
+    private var accent: Color { Color.kikiAccent(colorScheme) }
 
     var body: some View {
-        TabView {
+        VStack(spacing: 0) {
+            navigation
+            Divider()
             Form {
-                Section("截图入口") {
-                    LabeledContent("全局快捷键", value: state.shortcut.displayName)
-                    Label("也可从菜单栏的猫爪图标开始截图。", systemImage: "pawprint")
-                }
-                Section("屏幕录制") {
-                    LabeledContent("权限状态", value: state.permissionGranted ? "已允许" : "未允许")
-                    Text(state.statusMessage ?? "kiki 仅在截图时读取屏幕，不采集声音。")
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Button("打开系统设置") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                        Button("重新检查") { state.refreshPermission() }
-                    }
+                switch pane {
+                case .general: general
+                case .shortcuts: shortcuts
+                case .capture: capture.disabled(!preferences.canEdit)
+                case .appearance: appearance
+                case .about: about
                 }
             }
             .formStyle(.grouped)
-            .tabItem { Label("通用", systemImage: "gearshape") }
-
-            Form {
-                Section("截图快捷键") {
-                    LabeledContent("当前快捷键", value: state.shortcut.displayName)
-                    ShortcutRecorder { candidate in
-                        state.changeShortcut(candidate, handler: KikiDelegate.handleHotkey)
-                    }
-                    Text("按住 Control、Option 或 Command，再按一个键。按 Esc 取消录入。")
-                        .foregroundStyle(.secondary)
-                    if let error = state.shortcutError {
-                        Label(error, systemImage: "exclamationmark.circle")
-                            .foregroundStyle(.orange)
-                    }
-                    Button("恢复默认快捷键") {
-                        state.changeShortcut(.standard, handler: KikiDelegate.handleHotkey)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .tabItem { Label("快捷键", systemImage: "keyboard") }
+            .accessibilityLabel(pane.title)
+            Divider()
+            footer
         }
-        .padding(12)
+        .tint(accent)
+        .onChange(of: preferences.values.lastPane, initial: true) { _, saved in pane = saved }
+        .onChange(of: state.statusMessage, initial: true) { _, message in
+            if message != nil { pane = .general }
+        }
+    }
+
+    private var navigation: some View {
+        HStack(spacing: 6) {
+            ForEach(SettingsPane.allCases, id: \.self) { item in
+                Button { open(item) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.icon).font(.system(size: 17, weight: .medium))
+                        Text(item.title).font(.caption)
+                    }
+                    .foregroundStyle(pane == item ? accent : Color.secondary)
+                    .frame(width: 69, height: 48)
+                    .background(pane == item ? accent.opacity(0.14) : .clear,
+                                in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(pane == item ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private func open(_ item: SettingsPane) {
+        pane = item
+        preferences.update { $0.lastPane = item }
+    }
+
+    private var general: some View {
+        Group {
+            Section("截图入口") {
+                LabeledContent("全局快捷键", value: state.shortcut.displayName)
+                Button("开始截图", action: onStartCapture)
+                    .buttonStyle(.borderedProminent)
+            }
+            Section("屏幕录制") {
+                LabeledContent("权限状态", value: state.permissionGranted ? "已允许" : "未允许")
+                Text(state.statusMessage ?? "kiki 仅在截图时读取屏幕，不采集声音。")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("打开系统设置") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    Button("重新检查") { state.refreshPermission() }
+                }
+            }
+            Section("设置文件") {
+                Button("打开设置文件夹") {
+                    Task { @MainActor in
+                        do {
+                            let directory = try await preferences.prepareDirectory()
+                            folderError = !NSWorkspace.shared.open(directory)
+                        } catch { folderError = true }
+                    }
+                }
+                if folderError { Text("无法打开设置文件夹。").foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private var shortcuts: some View {
+        Group {
+            Section("截图快捷键") {
+                LabeledContent("当前快捷键", value: state.shortcut.displayName)
+                ShortcutRecorder(onRecord: onShortcut)
+                Text("按住 Control、Option 或 Command，再按一个键。按 Esc 取消录入。")
+                    .foregroundStyle(.secondary)
+                if let error = state.shortcutError {
+                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                }
+                Button("恢复默认快捷键") { onShortcut(.standard) }
+            }
+            Section("编辑快捷键") {
+                LabeledContent("复制截图", value: "回车")
+                LabeledContent("保存 PNG", value: "⌘S")
+                LabeledContent("撤销 / 重做", value: "⌘Z / ⇧⌘Z")
+                LabeledContent("移动选区", value: "按住空格拖动")
+                LabeledContent("选择当前屏幕", value: "F")
+                LabeledContent("取消当前操作", value: "Esc")
+            }
+        }
+    }
+
+    private var capture: some View {
+        let screenshot = preferences.values.screenshot
+        return Group {
+            Section("工具条") {
+                DisclosureGroup(isExpanded: $toolsExpanded) {
+                    ForEach(CaptureAction.toolbar.filter { $0.drawingTool != nil }, id: \.self) { action in
+                        if let tool = action.drawingTool {
+                            Toggle(isOn: Binding(
+                                get: { preferences.values.screenshot.includes(tool) },
+                                set: { value in preferences.update { $0.screenshot.set(tool, enabled: value) } }
+                            )) {
+                                Label { Text(action.label) } icon: { CaptureActionIcon(action: action) }
+                            }
+                            .toggleStyle(.switch)
+                        }
+                    }
+                } label: {
+                    ToolbarPreview(preferences: screenshot)
+                        .accessibilityLabel("截图工具条与工具开关")
+                }
+                Toggle("显示操作提示", isOn: Binding(
+                    get: { preferences.values.screenshot.showsHints },
+                    set: { value in preferences.update { $0.screenshot.showsHints = value } }
+                )).toggleStyle(.switch)
+            }
+            if screenshot.tools != 0 {
+                Section("默认标注样式") {
+                    LabeledContent("标注颜色") {
+                        AnnotationPalette(selection: screenshot.color) { rgb in
+                            preferences.update { $0.screenshot.color = rgb }
+                        }
+                    }
+                    if screenshot.includes(.rectangle) { strokeSlider("矩形线宽", tool: .rectangle) }
+                    if screenshot.includes(.arrow) { strokeSlider("箭头线宽", tool: .arrow) }
+                    if screenshot.includes(.pen) { strokeSlider("画笔线宽", tool: .pen) }
+                    if screenshot.includes(.text) {
+                        sizeSlider("文字字号", value: Binding(
+                            get: { Double(preferences.values.screenshot.textSize) },
+                            set: { value in preferences.update { $0.screenshot.textSize = UInt16(value.rounded()) } }
+                        ), range: 8...256)
+                    }
+                }
+            }
+            Section {
+                Button("恢复截图默认设置") { preferences.resetScreenshot() }
+                Text("工具与默认样式用于下一次截图。").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func strokeSlider(_ name: String, tool: DrawingTool) -> some View {
+        sizeSlider(name, value: Binding(
+            get: { Double(preferences.values.screenshot[width: tool]) },
+            set: { value in preferences.update { $0.screenshot[width: tool] = UInt8(value.rounded()) } }
+        ), range: 1...64)
+    }
+
+    private func sizeSlider(_ name: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        LabeledContent(name) {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range)
+                    .controlSize(.small)
+                    .frame(maxWidth: 190)
+                    .accessibilityLabel(name)
+                    .accessibilityValue("\(Int(value.wrappedValue)) 像素")
+                Text("\(Int(value.wrappedValue)) px")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 48, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var appearance: some View {
+        Section("主题") {
+            Picker("主题", selection: Binding(
+                get: { preferences.values.appearance },
+                set: { value in preferences.update { $0.appearance = value } }
+            )) {
+                ForEach(KikiAppearance.allCases, id: \.self) { option in Text(option.title).tag(option) }
+            }
+            .pickerStyle(.segmented)
+            .disabled(!preferences.canEdit)
+            ToolbarPreview(preferences: preferences.values.screenshot)
+                .accessibilityLabel("当前主题的截图工具条预览")
+        }
+    }
+
+    private var about: some View {
+        Group {
+            Section("kiki") {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+                if let version, let build { LabeledContent("版本", value: "\(version) (\(build))") }
+                if let license = Bundle.main.url(forResource: "LICENSE", withExtension: nil)
+                    ?? Bundle.main.url(forResource: "LICENSE", withExtension: "txt") {
+                    Button("查看许可") { NSWorkspace.shared.open(license) }
+                }
+            }
+            Section("使用帮助") {
+                Text("按 \(state.shortcut.displayName) 开始截图，单击选择窗口或拖动框选。")
+                Text("选择标注工具后在选区内标注。按回车复制，或按 ⌘S 保存 PNG。")
+                Button("查看编辑快捷键") { open(.shortcuts) }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            switch preferences.status {
+            case .loading: Label("正在读取设置…", systemImage: "ellipsis")
+            case .saved: Label("设置已保存", systemImage: "checkmark").foregroundStyle(accent)
+            case .saving: Label("正在保存设置…", systemImage: "ellipsis")
+            case .damaged:
+                Label("设置文件损坏，当前使用默认值。", systemImage: "exclamationmark.circle")
+                Button("保存默认值") { preferences.retry() }
+            case .failed:
+                Label("设置保存失败。", systemImage: "exclamationmark.circle")
+                Button("重试保存") { preferences.retry() }
+            case .readFailed:
+                Label("无法读取设置，当前使用默认值。", systemImage: "exclamationmark.circle")
+                Button("重新读取") { Task { await preferences.reloadAfterReadFailure() } }
+            case .protectedVersion(let version):
+                Label("设置来自较新版本（\(version)），当前只读。", systemImage: "lock")
+            case .readOnly:
+                Label("无法读取此设置文件，当前只读。", systemImage: "lock")
+            }
+            Spacer()
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}
+
+private struct ToolbarPreview: View {
+    let preferences: ScreenshotPreferences
+
+    var body: some View {
+        let actions = CaptureAction.toolbar(for: preferences)
+        HStack(spacing: 3) {
+            ForEach(actions, id: \.self) { action in
+                if action == .save || action == .cancel || (action == .undo && actions.first != .undo) {
+                    Divider().frame(height: 13).padding(.horizontal, 2)
+                }
+                CaptureActionIcon(action: action)
+                    .font(.system(size: 12))
+                    .foregroundStyle(action == .undo ? .secondary : .primary)
+                    .frame(width: 25, height: 24)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(4)
+        .background(.regularMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+    }
+}
+
+private extension SettingsPane {
+    var title: String {
+        switch self {
+        case .general: return "通用"
+        case .shortcuts: return "快捷键"
+        case .capture: return "截图"
+        case .appearance: return "外观"
+        case .about: return "关于"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape"
+        case .shortcuts: return "keyboard"
+        case .capture: return "viewfinder"
+        case .appearance: return "circle.lefthalf.filled"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+private extension KikiAppearance {
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
     }
 }
 

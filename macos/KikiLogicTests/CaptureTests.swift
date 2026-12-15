@@ -514,10 +514,13 @@ struct CaptureTests {
     @Test func saveUsesCurrentTextAndDismissingThePanelKeepsTheEditorOpen() async throws {
         let (model, input) = try liveTextEditor("中文 A🙂\n第二行")
         let initial = try #require(model.textDraft)
+        var savedDirectory: URL?
+        model.onSaved = { savedDirectory = $0 }
         model.chooseSavePath = { nil }
         model.perform(.save)
         try await waitForOutput(model)
         #expect(model.textDraft?.id == initial.id)
+        #expect(savedDirectory == nil)
         #expect(model.annotations?.items.isEmpty == true)
         #expect(input.string == "中文 A🙂\n第二行")
 
@@ -531,6 +534,7 @@ struct CaptureTests {
         model.perform(.save)
         try await waitForOutput(model)
         #expect(saved)
+        #expect(savedDirectory?.standardizedFileURL == folder.standardizedFileURL)
         #expect(input.string == "中文 A🙂\n第二行")
         let image = try decode(Data(contentsOf: file))
         #expect(try pixelCount(image, CGRect(x: 86, y: 50, width: 230, height: 70)) { r, g, b, a in

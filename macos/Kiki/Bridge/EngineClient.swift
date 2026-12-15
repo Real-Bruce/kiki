@@ -139,7 +139,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 7, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 8, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -218,6 +218,13 @@ final class RustEngineClient: EngineClient {
 
     func edit(session: UInt64, action: Int, display: UInt32 = 0) throws {
         try EngineFailure.check(kiki_engine_edit(handle, session, UInt32(action), display))
+    }
+
+    func applyCapturePreferences(session: UInt64, _ preferences: ScreenshotPreferences) throws {
+        let native = KikiCapturePreferences(rgb: preferences.color, text_size: preferences.textSize,
+            rectangle_width: preferences.rectangleWidth, arrow_width: preferences.arrowWidth,
+            pen_width: preferences.penWidth, tools: preferences.tools)
+        try EngineFailure.check(kiki_engine_apply_capture_preferences(handle, session, native))
     }
 
     func strokeWidth(session: UInt64, width: UInt8) throws {

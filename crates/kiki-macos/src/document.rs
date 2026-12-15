@@ -5,7 +5,7 @@ use kiki_core::{
         Editor, Object, ObjectHit, Shape, Style, Tool, hits_text_rotation, rotate_point,
         text_center, text_frame_hit_bounds,
     },
-    config::{MAX_STROKE_WIDTH, MIN_STROKE_WIDTH},
+    config::{CaptureParameter, MAX_STROKE_WIDTH, MIN_STROKE_WIDTH},
     geometry::PixelRect,
     selection::{PixelPoint, Selection, contains},
 };
@@ -18,6 +18,16 @@ use crate::engine::Status;
 use crate::platform::text::TextLayout;
 
 pub(crate) const MAX_TEXT_UTF16: usize = 16_384;
+
+#[repr(C)]
+pub(crate) struct CapturePreferences {
+    pub rgb: u32,
+    pub text_size: u16,
+    pub rectangle_width: u8,
+    pub arrow_width: u8,
+    pub pen_width: u8,
+    pub tools: u8,
+}
 
 struct TextPress {
     start: PixelPoint,
@@ -57,6 +67,7 @@ pub(crate) struct Document {
     pen_limit: bool,
     text_press: Option<TextPress>,
     text_draft: Option<TextDraft>,
+    tools: u8,
 }
 
 impl Document {
@@ -70,7 +81,46 @@ impl Document {
             pen_limit: false,
             text_press: None,
             text_draft: None,
+            tools: 0b1111,
         })
+    }
+
+    pub(crate) fn apply_preferences(
+        &mut self,
+        preferences: CapturePreferences,
+    ) -> Result<(), Status> {
+        if self.editing_in_progress()
+            || self.selection.rect.is_some()
+            || !self.editor.objects().is_empty()
+        {
+            return Err(Status::Busy);
+        }
+        let widths = [
+            preferences.rectangle_width,
+            preferences.arrow_width,
+            preferences.pen_width,
+        ];
+        let (min_text, max_text) = CaptureParameter::TextSize.bounds();
+        if preferences.tools > 0b1111
+            || preferences.rgb > 0xFF_FF_FF
+            || !widths
+                .iter()
+                .all(|width| (MIN_STROKE_WIDTH..=MAX_STROKE_WIDTH).contains(width))
+            || !(min_text..=max_text).contains(&preferences.text_size)
+        {
+            return Err(Status::Invalid);
+        }
+        let [_, r, g, b] = preferences.rgb.to_be_bytes();
+        for style in &mut self.editor.styles {
+            style.color = [r, g, b];
+        }
+        for (style, width) in self.editor.styles.iter_mut().zip(widths) {
+            style.width = f32::from(width);
+        }
+        self.editor.text_size = preferences.text_size;
+        self.tools = preferences.tools;
+        self.editor.tool = Tool::Select;
+        Ok(())
     }
 
     pub(crate) fn configure(&self, display_id: u32, width: f64, height: f64) -> Result<(), Status> {
@@ -465,16 +515,16 @@ impl Document {
         }
         self.editor.finish_parameter_adjustment();
         match action {
-            1 => self.toggle_tool(Tool::Arrow),
+            1 => self.toggle_tool(Tool::Arrow, 2)?,
             2 => self.editor.undo(),
             3 => self.editor.redo(),
             4 => self.editor.delete(),
             5 => self
                 .selection
                 .fullscreen(desktop_rect(self.desktop.display(display_id)?.bounds)?),
-            6 => self.toggle_tool(Tool::Rectangle),
-            7 => self.toggle_tool(Tool::Pen),
-            8 => self.toggle_tool(Tool::Text),
+            6 => self.toggle_tool(Tool::Rectangle, 1)?,
+            7 => self.toggle_tool(Tool::Pen, 4)?,
+            8 => self.toggle_tool(Tool::Text, 8)?,
             _ => return Err(Status::Invalid),
         }
         Ok(())
@@ -488,13 +538,17 @@ impl Document {
         self.drag_in_progress() || self.text_draft.is_some()
     }
 
-    fn toggle_tool(&mut self, tool: Tool) {
+    fn toggle_tool(&mut self, tool: Tool, mask: u8) -> Result<(), Status> {
+        if self.tools & mask == 0 {
+            return Err(Status::Invalid);
+        }
         self.editor.tool = if self.editor.tool == tool {
             Tool::Select
         } else {
             tool
         };
         self.editor.selected = None;
+        Ok(())
     }
 
     fn stroke_tool(&self) -> bool {

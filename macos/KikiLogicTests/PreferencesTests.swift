@@ -1,0 +1,256 @@
+import Foundation
+import KikiRust
+import Testing
+#if SWIFT_PACKAGE
+@testable import KikiLogic
+#endif
+
+@MainActor
+struct PreferencesTests {
+    @Test func settingsReopenFromChineseDirectoryAndResetOnlyScreenshotDefaults() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PreferencesFile(directory: directory)
+        let store = PreferencesStore(storage: file)
+        await store.load()
+        #expect(store.values == KikiPreferences())
+        #expect(CaptureAction.toolbar(for: store.values.screenshot).count == 8)
+
+        let destination = directory.appending(path: "截图归档", directoryHint: .isDirectory).path
+        store.update {
+            $0.appearance = .dark
+            $0.lastPane = .capture
+            $0.saveDirectory = destination
+            $0.screenshot.tools = 0
+            $0.screenshot.showsHints = false
+            $0.screenshot.penWidth = 31
+            $0.screenshot.color = 0x007AFF
+        }
+        await store.flush()
+        #expect(store.status == .saved)
+
+        let reopened = PreferencesStore(storage: PreferencesFile(directory: directory))
+        await reopened.load()
+        #expect(reopened.values == store.values)
+        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) == [.undo, .save, .copy, .cancel])
+        reopened.resetScreenshot()
+        await reopened.flush()
+        #expect(reopened.values.screenshot == ScreenshotPreferences())
+        #expect(reopened.values.appearance == .dark)
+        #expect(reopened.values.lastPane == .capture)
+        #expect(reopened.values.saveDirectory == destination)
+        let persisted = try await file.read()
+        #expect(persisted == .loaded(reopened.values))
+    }
+
+    @Test func damagedPreferencesAreKeptAndFutureFilesAreNeverReplaced() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PreferencesFile(directory: directory)
+        _ = try await file.prepareDirectory()
+        let path = directory.appending(path: "preferences.json")
+        let damaged = Data("{损坏".utf8)
+        try damaged.write(to: path)
+        let store = PreferencesStore(storage: file)
+        await store.load()
+        #expect(store.status == .damaged)
+        #expect(store.values == KikiPreferences())
+        store.update { $0.screenshot.showsHints = false }
+        await store.flush()
+        #expect(store.status == .saved)
+        let backups = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("preferences-damaged-") }
+        #expect(backups.count == 1)
+        let backup = try #require(backups.first)
+        #expect(try Data(contentsOf: backup) == damaged)
+
+        let future = Data(#"{"version":42,"other":"保留原文"}"#.utf8)
+        try future.write(to: path, options: .atomic)
+        store.update { $0.appearance = .dark }
+        await store.flush()
+        #expect(store.status == .protectedVersion(42))
+        #expect(!store.canEdit)
+        #expect(try Data(contentsOf: path) == future)
+        let reopened = PreferencesStore(storage: file)
+        await reopened.load()
+        #expect(reopened.status == .protectedVersion(42))
+        reopened.resetScreenshot()
+        await reopened.flush()
+        #expect(try Data(contentsOf: path) == future)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func rapidChangesMergeAndEditsDuringWriteReachDisk() async {
+        let storage = RecordingPreferencesStorage(holdFirst: true)
+        let store = PreferencesStore(storage: storage, debounce: .milliseconds(15))
+        await store.load()
+        for width in 4...44 { store.update { $0.screenshot.penWidth = UInt8(width) } }
+        let flush = Task { await store.flush() }
+        await storage.waitForWrites(1)
+        store.update { $0.screenshot.penWidth = 18; $0.lastPane = .appearance }
+        await storage.releaseFirst()
+        await flush.value
+        let writes = await storage.writes
+        #expect(writes.map(\.screenshot.penWidth) == [44, 18])
+        #expect(writes.last?.lastPane == .appearance)
+        #expect(store.status == .saved)
+        #expect(!store.needsFlush)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aWriteFailureRetriesWithThePendingValues() async {
+        let storage = RecordingPreferencesStorage(failCount: 1)
+        let store = PreferencesStore(storage: storage, debounce: .zero)
+        await store.load()
+        store.update { $0.screenshot.arrowWidth = 29 }
+        await storage.waitForWrites(2)
+        await store.flush()
+        #expect(store.status == .saved)
+        let writes = await storage.writes
+        #expect(writes.map(\.screenshot.arrowWidth) == [29, 29])
+        #expect(!store.needsFlush)
+    }
+
+    @Test func unreadableSettingsCanBeReadAgainWithoutOverwritingDefaults() async throws {
+        var recovered = KikiPreferences()
+        recovered.appearance = .light
+        let storage = RecordingPreferencesStorage(readFailure: true, stored: recovered)
+        let store = PreferencesStore(storage: storage)
+        await store.load()
+        #expect(store.status == .readFailed)
+        store.update { $0.appearance = .dark }
+        await store.flush()
+        #expect(store.values == KikiPreferences())
+        await store.reloadAfterReadFailure()
+        #expect(store.values == recovered)
+        #expect(store.status == .saved)
+        let writes = await storage.writes
+        #expect(writes.isEmpty)
+    }
+
+    @Test func captureUsesSettingsAndOnlyExplicitChangesUpdateDefaults() async throws {
+        let storage = RecordingPreferencesStorage()
+        let store = PreferencesStore(storage: storage)
+        await store.load()
+        store.update {
+            $0.screenshot.tools = DrawingTool.pen.rawValue
+            $0.screenshot.penWidth = 14
+            $0.screenshot.color = 0x007AFF
+        }
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        let desktop = try engine.takeDesktop(session: session)
+        let frames = try #require(desktop)
+        let preferences = store.values.screenshot
+        try engine.applyCapturePreferences(session: session, preferences)
+        #expect(throws: EngineFailure.invalid) { try engine.edit(session: session, action: KIKI_TEXT) }
+
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
+                                       preferences: preferences)
+        model.onStrokeWidthChanged = { tool, width in store.update { $0.screenshot[width: tool] = width } }
+        model.onStrokeColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
+        #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
+        model.perform(.pen)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -50, y: 40))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 50, y: 40))
+        #expect(model.annotations?.items.first?.width == 14)
+        #expect(model.annotations?.items.first?.rgb == 0x007AFF)
+
+        model.setStrokeWidth(23)
+        model.finishWidthAdjustment()
+        model.setStrokeColor(0x34C759)
+        #expect(store.values.screenshot.penWidth == 23 && store.values.screenshot.color == 0x34C759)
+        model.perform(.undo)
+        #expect(model.annotations?.items.first?.rgb == 0x007AFF)
+        #expect(store.values.screenshot.color == 0x34C759)
+        store.resetScreenshot()
+        #expect(model.annotations?.items.first?.width == 23)
+        #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
+        #expect(throws: EngineFailure.busy) { try engine.applyCapturePreferences(session: session, store.values.screenshot) }
+        await store.flush()
+    }
+
+    @Test func screenshotResetLeavesTheCurrentTextDraftAndItsSizeIntact() async throws {
+        let store = PreferencesStore(storage: RecordingPreferencesStorage())
+        await store.load()
+        store.update { $0.screenshot.textSize = 36; $0.screenshot.color = 0x007AFF }
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: session)
+        try engine.applyCapturePreferences(session: session, store.values.screenshot)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let origin = CGPoint(x: -45, y: 30)
+        try engine.drag(session: session, phase: KIKI_DRAG_BEGIN, point: origin)
+        try engine.drag(session: session, phase: KIKI_DRAG_END, point: origin)
+
+        store.resetScreenshot()
+        let draft = try engine.textDraft(session: session)
+        #expect(draft?.origin == origin)
+        #expect(draft?.fontSize == 18 && draft?.rgb == 0x007AFF)
+        #expect(store.values.screenshot.textSize == 24)
+        #expect(throws: EngineFailure.busy) { try engine.applyCapturePreferences(session: session, store.values.screenshot) }
+        try engine.commitText(session: session, content: "保留草稿")
+        #expect(try engine.annotations(session: session).items.first?.rgb == 0x007AFF)
+        await store.flush()
+    }
+
+    private func temporaryDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "kiki-设置-\(UUID().uuidString)", directoryHint: .isDirectory)
+    }
+}
+
+private actor RecordingPreferencesStorage: PreferencesStorage {
+    private var failCount: Int
+    private var readFailure: Bool
+    private var holdFirst: Bool
+    private var stored: KikiPreferences?
+    private var heldWrite: CheckedContinuation<Void, Never>?
+    private var waitingForWrites: (count: Int, completion: CheckedContinuation<Void, Never>)?
+    private(set) var writes: [KikiPreferences] = []
+
+    init(failCount: Int = 0, holdFirst: Bool = false, readFailure: Bool = false, stored: KikiPreferences? = nil) {
+        self.failCount = failCount
+        self.holdFirst = holdFirst
+        self.readFailure = readFailure
+        self.stored = stored
+    }
+
+    func waitForWrites(_ count: Int) async {
+        guard writes.count < count else { return }
+        await withCheckedContinuation { waitingForWrites = (count, $0) }
+    }
+
+    func releaseFirst() {
+        holdFirst = false
+        heldWrite?.resume()
+        heldWrite = nil
+    }
+
+    func read() throws -> PreferencesRead {
+        if readFailure {
+            readFailure = false
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return stored.map(PreferencesRead.loaded) ?? .missing
+    }
+
+    func write(_ preferences: KikiPreferences) async throws {
+        writes.append(preferences)
+        if let waiter = waitingForWrites, writes.count >= waiter.count {
+            waiter.completion.resume()
+            waitingForWrites = nil
+        }
+        if holdFirst && writes.count == 1 {
+            await withCheckedContinuation { heldWrite = $0 }
+        }
+        if failCount > 0 {
+            failCount -= 1
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        stored = preferences
+    }
+
+    func prepareDirectory() -> URL { FileManager.default.temporaryDirectory }
+}

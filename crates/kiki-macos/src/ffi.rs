@@ -1,6 +1,6 @@
 use crate::annotations::{Annotation, Annotations, Vertex, rgb};
 use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
-use crate::document::MAX_TEXT_UTF16;
+use crate::document::{CapturePreferences, MAX_TEXT_UTF16};
 use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
@@ -194,7 +194,20 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    7
+    8
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_apply_capture_preferences(
+    engine: *mut Engine,
+    session: u64,
+    preferences: CapturePreferences,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive access to the engine on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.apply_preferences(preferences)
+    })
 }
 
 #[unsafe(no_mangle)]
