@@ -870,7 +870,7 @@ struct CaptureTests {
             r > 230 && g < 90 && b < 100
         } > 40)
         let copyFile = folder.appendingPathComponent("复制数据.png")
-        let clipboard = try #require(expected.prepareOutput(to: nil))
+        let clipboard = try #require(try expected.prepareOutput(to: nil))
         try clipboard.save(to: copyFile.path)
         #expect(try Data(contentsOf: copyFile) == Data(contentsOf: file))
 
