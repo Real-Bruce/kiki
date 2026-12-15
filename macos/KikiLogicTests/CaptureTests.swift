@@ -881,6 +881,30 @@ struct CaptureTests {
         #expect(try rgba(jpegImage, x: 0, y: 0) == [255, 255, 255, 255])
     }
 
+    @Test func constructsAndClosesTheNativePinPanelWithoutOrderingItOnscreen() async throws {
+        _ = NSApplication.shared
+        let (model, input) = try liveTextEditor("贴图浮窗")
+        var panel: PinnedImagePanel?
+        var didClose = false
+        model.onPin = { image in
+            panel = PinnedImagePanel(image: image, center: CGPoint(x: 240, y: 180), backingScale: 2,
+                                     visible: CGRect(x: 0, y: 0, width: 640, height: 480),
+                                     chooseDestination: { _ in nil }, onSaved: { _ in })
+        }
+        model.perform(.pin)
+        try await waitForOutput(model)
+
+        let created = try #require(panel)
+        created.onClosed = { didClose = true }
+        #expect(created.styleMask.contains(.nonactivatingPanel))
+        #expect(created.frame.size == CGSize(width: 200, height: 100))
+        #expect(created.contentView != nil)
+        #expect(!created.isVisible)
+        #expect(input.string == "贴图浮窗")
+        created.close()
+        #expect(didClose)
+    }
+
     @Test func pinZoomKeepsThePointerAnchorAndAdaptsToDisplayScale() {
         let visible = CGRect(x: -1600, y: -50, width: 1600, height: 900)
         let pixels = CGSize(width: 800, height: 600)

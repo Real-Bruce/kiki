@@ -59,7 +59,7 @@ final class PinnedImages: ObservableObject {
         let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
         guard image.width > 0, image.height > 0, !visible.isEmpty else { throw EngineFailure.failed }
         let id = UUID()
-        let panel = PinnedImagePanel(image: image, center: center, screen: screen, visible: visible,
+        let panel = PinnedImagePanel(image: image, center: center, backingScale: screen.backingScaleFactor, visible: visible,
                                      chooseDestination: chooseDestination, onSaved: onSaved)
         panel.onClosed = { [weak self] in self?.windows.removeValue(forKey: id) }
         windows[id] = panel
@@ -111,7 +111,7 @@ private final class PinnedImageContent: ObservableObject {
 }
 
 @MainActor
-private final class PinnedImagePanel: NSPanel, NSWindowDelegate {
+final class PinnedImagePanel: NSPanel, NSWindowDelegate {
     private let content: PinnedImageContent
     private let chooseDestination: (NSWindow) async -> ScreenshotSaveDestination?
     private let onSaved: (URL) -> Void
@@ -119,16 +119,17 @@ private final class PinnedImagePanel: NSPanel, NSWindowDelegate {
     private var noticeTask: Task<Void, Never>?
     var onClosed: (() -> Void)?
 
-    init(image: CGImage, center: CGPoint, screen: NSScreen, visible: CGRect,
+    init(image: CGImage, center: CGPoint, backingScale: CGFloat, visible: CGRect,
          chooseDestination: @escaping (NSWindow) async -> ScreenshotSaveDestination?, onSaved: @escaping (URL) -> Void) {
         let pixels = CGSize(width: image.width, height: image.height)
-        let layout = PinnedImageLayout(pixels: pixels, backingScale: screen.backingScaleFactor, visible: visible.size)
+        let layout = PinnedImageLayout(pixels: pixels, backingScale: backingScale, visible: visible.size)
         let initialFrame = layout.frame(centeredAt: center, inside: visible)
         content = PinnedImageContent(image: image, layout: layout)
         self.chooseDestination = chooseDestination
         self.onSaved = onSaved
+        // The screen-taking convenience initializer redispatches to the subclass's window initializer.
         super.init(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
-                   backing: .buffered, defer: false, screen: screen)
+                   backing: .buffered, defer: false)
         title = "kiki 贴图"
         isReleasedWhenClosed = false
         isRestorable = false
