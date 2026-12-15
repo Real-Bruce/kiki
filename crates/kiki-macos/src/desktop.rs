@@ -12,6 +12,18 @@ pub(crate) const UNITS_PER_POINT: f64 = 128.0;
 pub(crate) const MAX_CAPTURE_BYTES: usize = 384 * 1024 * 1024;
 pub(crate) const MAX_OUTPUT_BYTES: usize = 256 * 1024 * 1024;
 
+pub(crate) fn packed_bgra_layout(width: u32, height: u32) -> Result<(u32, usize), Status> {
+    let stride = width.checked_mul(4).ok_or(Status::TooLarge)?;
+    let length = (stride as usize)
+        .checked_mul(height as usize)
+        .filter(|length| *length <= MAX_OUTPUT_BYTES)
+        .ok_or(Status::TooLarge)?;
+    if length == 0 {
+        return Err(Status::Invalid);
+    }
+    Ok((stride, length))
+}
+
 pub(crate) fn desktop_point(x: f64, y: f64) -> Result<PixelPoint, Status> {
     fn coordinate(value: f64) -> Result<i32, Status> {
         let rounded = (value * UNITS_PER_POINT).round();
@@ -57,6 +69,7 @@ pub(crate) fn union(rects: impl IntoIterator<Item = PointRect>) -> Option<PointR
     })
 }
 
+/// Frozen display in sRGB, top row first, with premultiplied BGRA8 samples.
 pub(crate) struct Frame {
     pub(crate) bytes: Vec<u8>,
     pub(crate) width: u32,
@@ -298,20 +311,13 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    pub(crate) fn pixels(&self) -> Result<Vec<u8>, Status> {
-        let width = self.layout.width as usize;
-        let height = self.layout.height as usize;
-        let stride = width.checked_mul(4).ok_or(Status::TooLarge)?;
-        let bytes = stride
-            .checked_mul(height)
-            .filter(|size| *size <= MAX_OUTPUT_BYTES)
-            .ok_or(Status::TooLarge)?;
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(bytes)
-            .map_err(|_| Status::Failed)?;
-        pixels.resize(bytes, 0);
-
+    /// Copy the display tiles over an initialized bitmap. Leave uncovered pixels as supplied.
+    pub(crate) fn crop_into(&self, pixels: &mut [u8]) -> Result<(), Status> {
+        let (stride, length) = packed_bgra_layout(self.layout.width, self.layout.height)?;
+        if pixels.len() != length {
+            return Err(Status::Invalid);
+        }
+        let stride = stride as usize;
         for tile in &self.tiles {
             let (sw, sh) = tile.source.size().ok_or(Status::Invalid)?;
             let (dw, dh) = tile.destination.size().ok_or(Status::Invalid)?;
@@ -334,6 +340,14 @@ impl Plan {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn pixels(&self) -> Result<Vec<u8>, Status> {
+        let (_, length) = packed_bgra_layout(self.layout.width, self.layout.height)?;
+        let mut pixels = vec![0; length];
+        self.crop_into(&mut pixels)?;
         Ok(pixels)
     }
 }

@@ -244,46 +244,53 @@ impl Image {
     /// Mask a finished straight-alpha image in place. Only the four corner tiles
     /// can change. Preserve RGB on partially covered pixels to avoid dark fringes.
     pub fn round_corners(&mut self, configured: u16) {
-        let radius = f64::from(self.bounds.corner_radius(configured));
-        if radius == 0. {
-            return;
-        }
         let stride = self.stride as usize;
-        let width = stride / 4;
         let height = self.pixels.len() / stride;
-        let extent = radius.ceil() as usize;
-        let radius_squared = radius * radius;
-        for y in 0..extent {
-            for x in 0..extent {
-                let dx = radius - x as f64;
-                let dy = radius - y as f64;
-                if dx * dx + dy * dy <= radius_squared {
-                    continue;
-                }
-                let near_x = (dx - 1.).max(0.);
-                let near_y = (dy - 1.).max(0.);
-                // An odd center row or column is shared by two corner tiles.
-                // Integrate the part on this side of the center, then count the
-                // other identical part before rounding the pixel's alpha.
-                let columns = (width - 2 * x).min(2);
-                let rows = (height - 2 * y).min(2);
-                let tile_area = (dx - near_x) * (dy - near_y);
-                let inside_area = if near_x * near_x + near_y * near_y >= radius_squared {
-                    0.
-                } else {
-                    arc_pixel_area(radius, near_x, dx, near_y, dy)
-                };
-                let coverage =
-                    (1. - (tile_area - inside_area) * (4 / (rows * columns)) as f64).clamp(0., 1.);
-                for row in [y, height - y - 1].into_iter().take(rows) {
-                    for column in [x, width - x - 1].into_iter().take(columns) {
-                        let offset = row * stride + column * 4;
-                        let pixel = &mut self.pixels[offset..offset + 4];
-                        pixel[3] = (f64::from(pixel[3]) * coverage).round() as u8;
-                        if pixel[3] == 0 {
-                            pixel.fill(0);
-                        }
-                    }
+        for_each_rounded_corner_pixel(stride / 4, height, configured, |x, y, coverage| {
+            let offset = y * stride + x * 4;
+            let pixel = &mut self.pixels[offset..offset + 4];
+            pixel[3] = (f64::from(pixel[3]) * coverage).round() as u8;
+            if pixel[3] == 0 {
+                pixel.fill(0);
+            }
+        });
+    }
+}
+
+/// Visit pixels affected by a rounded rectangle mask with their remaining coverage.
+pub fn for_each_rounded_corner_pixel(
+    width: usize,
+    height: usize,
+    configured: u16,
+    mut apply: impl FnMut(usize, usize, f64),
+) {
+    let radius = f64::from(configured).min(width.min(height) as f64 / 2.);
+    let extent = radius.ceil() as usize;
+    let radius_squared = radius * radius;
+    for y in 0..extent {
+        for x in 0..extent {
+            let dx = radius - x as f64;
+            let dy = radius - y as f64;
+            if dx * dx + dy * dy <= radius_squared {
+                continue;
+            }
+            let near_x = (dx - 1.).max(0.);
+            let near_y = (dy - 1.).max(0.);
+            // An odd center row or column is shared by two corner tiles.
+            // Integrate this part, then count its mirrored part before rounding.
+            let columns = (width - 2 * x).min(2);
+            let rows = (height - 2 * y).min(2);
+            let tile_area = (dx - near_x) * (dy - near_y);
+            let inside_area = if near_x * near_x + near_y * near_y >= radius_squared {
+                0.
+            } else {
+                arc_pixel_area(radius, near_x, dx, near_y, dy)
+            };
+            let coverage =
+                (1. - (tile_area - inside_area) * (4 / (rows * columns)) as f64).clamp(0., 1.);
+            for row in [y, height - y - 1].into_iter().take(rows) {
+                for column in [x, width - x - 1].into_iter().take(columns) {
+                    apply(column, row, coverage);
                 }
             }
         }

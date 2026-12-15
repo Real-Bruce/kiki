@@ -9,7 +9,7 @@ struct CaptureShortcut: Equatable {
 }
 
 enum EngineFailure: Error, Equatable {
-    case invalid, busy, stale, noPermission, shortcutUnavailable, tooLarge, failed
+    case invalid, busy, stale, noPermission, shortcutUnavailable, tooLarge, unsupportedCaptureColor, failed
 
     static func check(_ status: KikiStatus) throws {
         switch Int(status) {
@@ -20,6 +20,7 @@ enum EngineFailure: Error, Equatable {
         case KIKI_NO_PERMISSION: throw Self.noPermission
         case KIKI_HOTKEY_UNAVAILABLE: throw Self.shortcutUnavailable
         case KIKI_TOO_LARGE: throw Self.tooLarge
+        case KIKI_UNSUPPORTED_CAPTURE_COLOR: throw Self.unsupportedCaptureColor
         default: throw Self.failed
         }
     }
@@ -291,9 +292,9 @@ final class RustEngineClient: EngineClient {
         return session
     }
 
-    func beginEditorFixture() throws -> UInt64 {
+    func beginEditorFixture(width: UInt32 = 64, height: UInt32 = 48) throws -> UInt64 {
         var session: UInt64 = 0
-        try EngineFailure.check(kiki_engine_begin_editor_fixture(handle, &session))
+        try EngineFailure.check(kiki_engine_begin_editor_fixture(handle, width, height, &session))
         return session
     }
 
@@ -323,8 +324,21 @@ final class CaptureExport: @unchecked Sendable {
     deinit { kiki_export_release(handle) }
 
     func encode() throws -> CapturePNG {
+        try render().encodePNG()
+    }
+
+    func render(cornerRadius: UInt16 = 0) throws -> CGImage {
+        var image: Unmanaged<CGImage>?
+        try EngineFailure.check(kiki_export_render(handle, cornerRadius, &image))
+        guard let image else { throw EngineFailure.failed }
+        return image.takeRetainedValue()
+    }
+}
+
+extension CGImage {
+    func encodePNG() throws -> CapturePNG {
         var png: OpaquePointer?
-        try EngineFailure.check(kiki_export_encode(handle, &png))
+        try EngineFailure.check(kiki_image_encode_png(self, &png))
         guard let png else { throw EngineFailure.failed }
         return CapturePNG(owning: png)
     }

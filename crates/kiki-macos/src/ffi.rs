@@ -8,7 +8,8 @@ use crate::platform::{
     output::{self, Export, Png},
 };
 use kiki_core::geometry::PixelRect;
-use objc2_core_graphics::CGContext;
+use objc2_core_foundation::CFRetained;
+use objc2_core_graphics::{CGContext, CGImage};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::Arc;
@@ -134,7 +135,11 @@ unsafe extern "C" fn kiki_engine_export(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_export_encode(export: *const Export, output: *mut *mut Png) -> Status {
+unsafe extern "C" fn kiki_export_render(
+    export: *const Export,
+    corner_radius: u16,
+    output: *mut *const CGImage,
+) -> Status {
     ffi_status(|| {
         if output.is_null() {
             return Err(Status::Invalid);
@@ -145,7 +150,26 @@ unsafe extern "C" fn kiki_export_encode(export: *const Export, output: *mut *mut
             export.as_ref()
         }
         .ok_or(Status::Invalid)?;
-        let png = export.encode()?;
+        let image = export.render(corner_radius)?;
+        // SAFETY: The output pointer is valid and the caller takes ownership of the CF reference.
+        unsafe { output.write(CFRetained::into_raw(image).as_ptr()) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_image_encode_png(image: *const CGImage, output: *mut *mut Png) -> Status {
+    ffi_status(|| {
+        if output.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller holds the immutable CGImage and provides valid space for the result.
+        let image = unsafe {
+            output.write(ptr::null_mut());
+            image.as_ref()
+        }
+        .ok_or(Status::Invalid)?;
+        let png = output::encode_png(image)?;
         // SAFETY: The output pointer is valid and the caller takes ownership of the PNG buffer.
         unsafe { output.write(Box::into_raw(Box::new(png))) };
         Ok(())
@@ -706,25 +730,26 @@ unsafe extern "C" fn kiki_engine_begin_fixture(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn kiki_engine_begin_editor_fixture(
     engine: *mut Engine,
+    width: u32,
+    height: u32,
     session: *mut u64,
 ) -> Status {
     ffi_status(|| {
         use crate::window_targets::{PointRect, WindowCandidate, WindowTargets};
 
-        if session.is_null() {
+        if session.is_null() || !(1..=4097).contains(&width) || !(1..=200).contains(&height) {
             return Err(Status::Invalid);
         }
-        let (width, height, stride) = (64_u32, 48_u32, 264_u32);
+        let stride = width * 4 + 8;
         let mut bytes = vec![0; (height * stride) as usize];
         for (y, row) in bytes.chunks_exact_mut(stride as usize).enumerate() {
             for (x, pixel) in row[..width as usize * 4].chunks_exact_mut(4).enumerate() {
                 pixel.copy_from_slice(&[x as u8, y as u8, 100, 255]);
             }
         }
-        let mut frame = Frame::new(bytes, width, height, stride, 42)?;
+        let frame = Frame::new(bytes, width, height, stride, 42)?;
         let bounds =
             |x, y, width, height| PointRect::from_size(x, y, width, height).ok_or(Status::Invalid);
-        frame.bounds = bounds(0.0, 0.0, 64.0, 48.0)?;
         let windows = WindowTargets::new(
             frame.bounds,
             [

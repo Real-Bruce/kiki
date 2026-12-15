@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use kiki_core::image::for_each_rounded_corner_pixel;
 use objc2::{
     msg_send,
     rc::Retained,
@@ -13,14 +14,16 @@ use objc2::{
 };
 use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage,
-    CGImageAlphaInfo, CGImageByteOrderInfo, CGLineCap, CGLineJoin, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
+    CGBitmapContextGetData, CGContext, CGImage, CGLineCap, CGLineJoin,
 };
 use objc2_foundation::{NSArray, NSData, NSString};
 
 use crate::annotations::{Annotation, Annotations, Kind, Vertex};
-use crate::desktop::Plan;
+use crate::desktop::{Plan, packed_bgra_layout};
 use crate::engine::Status;
+
+use super::bitmap::{PREMULTIPLIED_BGRA8, srgb};
 
 pub(crate) struct Export {
     pub(crate) plan: Plan,
@@ -42,27 +45,68 @@ unsafe extern "C" {
 }
 
 impl Export {
-    pub(crate) fn encode(&self) -> Result<Png, Status> {
-        let mut pixels = self.plan.pixels()?;
-        let width = self.plan.layout.width as usize;
-        let height = self.plan.layout.height as usize;
-        // SAFETY: The CoreGraphics color-space name is process-stable. Pixels remains exclusively
-        // borrowed and covers the context's full width × height × 4 until encoding finishes.
+    pub(crate) fn render(&self, corner_radius: u16) -> Result<CFRetained<CGImage>, Status> {
+        let (width, height) = (self.plan.layout.width, self.plan.layout.height);
+        let (stride, length) = packed_bgra_layout(width, height)?;
+        let space = srgb()?;
+        // SAFETY: The dimensions and stride were checked. A null data pointer lets CoreGraphics
+        // allocate and own the premultiplied bitmap backing.
         let context = unsafe {
-            let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB)).ok_or(Status::Failed)?;
             CGBitmapContextCreate(
-                pixels.as_mut_ptr().cast(),
-                width,
-                height,
+                ptr::null_mut(),
+                width as usize,
+                height as usize,
                 8,
-                width * 4,
+                stride as usize,
                 Some(&space),
-                CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0,
+                PREMULTIPLIED_BGRA8,
             )
         }
         .ok_or(Status::Failed)?;
-        let ctx = Some(&*context);
-        CGContext::translate_ctm(ctx, 0.0, height as f64);
+        if CGBitmapContextGetBytesPerRow(Some(&context)) != stride as usize {
+            return Err(Status::Failed);
+        }
+        {
+            let data = NonNull::new(CGBitmapContextGetData(Some(&context)).cast::<u8>())
+                .ok_or(Status::Failed)?;
+            // SAFETY: The context owns length bytes. This borrow ends before drawing begins,
+            // and the context and its backing have not escaped this call.
+            let pixels = unsafe {
+                // Initialize the whole allocation so inter-display gaps remain transparent.
+                data.as_ptr().write_bytes(0, length);
+                std::slice::from_raw_parts_mut(data.as_ptr(), length)
+            };
+            self.plan.crop_into(pixels)?;
+        }
+        if !self.annotations.items.is_empty() {
+            self.draw_annotations(&context)?;
+        }
+        if corner_radius > 0 {
+            let data =
+                NonNull::new(CGBitmapContextGetData(Some(&context))).ok_or(Status::Failed)?;
+            // SAFETY: Drawing has returned, and this thread owns the context. The mutable borrow
+            // ends before the resulting image is created from this backing.
+            let pixels: &mut [u8] =
+                unsafe { std::slice::from_raw_parts_mut(data.cast().as_ptr(), length) };
+            for_each_rounded_corner_pixel(
+                width as usize,
+                height as usize,
+                corner_radius,
+                |x, y, coverage| {
+                    let offset = y * stride as usize + x * 4;
+                    // Mask RGB and alpha together because the bitmap is premultiplied.
+                    for channel in &mut pixels[offset..offset + 4] {
+                        *channel = (f64::from(*channel) * coverage).round() as u8;
+                    }
+                },
+            );
+        }
+        CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)
+    }
+
+    fn draw_annotations(&self, context: &CGContext) -> Result<(), Status> {
+        let ctx = Some(context);
+        CGContext::translate_ctm(ctx, 0.0, f64::from(self.plan.layout.height));
         CGContext::scale_ctm(ctx, 1.0, -1.0);
         // An annotation spanning a physical gap must leave the gap transparent.
         CGContext::begin_path(ctx);
@@ -80,43 +124,47 @@ impl Export {
         CGContext::clip(ctx);
         for annotation in &self.annotations.items {
             if matches!(annotation.kind, Kind::Text) {
-                self.annotations.texts[annotation.text_index].draw(&context)?;
+                self.annotations.texts[annotation.text_index].draw(context)?;
                 continue;
             }
             let vertices =
                 &self.annotations.vertices[annotation.first..annotation.first + annotation.count];
-            draw_annotation(&context, annotation, vertices);
+            draw_annotation(context, annotation, vertices);
         }
-        let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Status::Failed)?;
-        let data = CFMutableData::new(None, 0).ok_or(Status::Failed)?;
-        let png = CFString::from_str("public.png");
-        // SAFETY: ImageIO receives a new mutable data object with no concurrent access, an
-        // immutable source image and valid UTI. The destination's Create reference is retained.
-        let destination = unsafe {
-            let raw = CGImageDestinationCreateWithData(
-                CFRetained::as_ptr(&data).as_ptr(),
-                &png,
-                1,
-                ptr::null(),
-            );
-            let raw = NonNull::new(raw).ok_or(Status::Failed)?;
-            let destination = CFRetained::from_raw(raw);
-            CGImageDestinationAddImage(&destination, &image, ptr::null());
-            if !CGImageDestinationFinalize(&destination) {
-                return Err(Status::Failed);
-            }
-            destination
-        };
-        drop(destination);
-        // SAFETY: The image writer has finalized and released the data; no code can mutate it now.
-        let bytes = unsafe { data.as_bytes_unchecked() };
-        let mut owned = Vec::new();
-        owned
-            .try_reserve_exact(bytes.len())
-            .map_err(|_| Status::Failed)?;
-        owned.extend_from_slice(bytes);
-        Ok(Png(owned))
+        Ok(())
     }
+}
+
+pub(crate) fn encode_png(image: &CGImage) -> Result<Png, Status> {
+    let data = CFMutableData::new(None, 0).ok_or(Status::Failed)?;
+    let png = CFString::from_str("public.png");
+    // SAFETY: ImageIO receives a new mutable data object with no concurrent access, an
+    // immutable source image and valid UTI. The destination's Create reference is retained.
+    let destination = unsafe {
+        let raw = CGImageDestinationCreateWithData(
+            CFRetained::as_ptr(&data).as_ptr(),
+            &png,
+            1,
+            ptr::null(),
+        );
+        let raw = NonNull::new(raw).ok_or(Status::Failed)?;
+        let destination = CFRetained::from_raw(raw);
+        // ImageIO converts the premultiplied CGImage to straight-alpha PNG samples.
+        CGImageDestinationAddImage(&destination, image, ptr::null());
+        if !CGImageDestinationFinalize(&destination) {
+            return Err(Status::Failed);
+        }
+        destination
+    };
+    drop(destination);
+    // SAFETY: The image writer has finalized and released the data; no code can mutate it now.
+    let bytes = unsafe { data.as_bytes_unchecked() };
+    let mut owned = Vec::new();
+    owned
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| Status::Failed)?;
+    owned.extend_from_slice(bytes);
+    Ok(Png(owned))
 }
 
 fn draw_annotation(context: &CGContext, annotation: &Annotation, vertices: &[Vertex]) {

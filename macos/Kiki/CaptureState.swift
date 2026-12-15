@@ -79,6 +79,8 @@ final class CaptureState: ObservableObject {
             statusMessage = "需要屏幕录制权限才能截图。kiki 仅在截图时读取屏幕，不采集声音。授权后如有系统提示，请退出并重新打开 kiki。"
         } else if error as? EngineFailure == .tooLarge {
             statusMessage = "显示器的截图总尺寸超过上限。"
+        } else if error as? EngineFailure == .unsupportedCaptureColor {
+            statusMessage = "无法将本次画面可靠转换为 SDR。若显示器已开启 HDR，请关闭后重试。"
         } else {
             statusMessage = "未能取得屏幕画面，请重新开始截图。"
         }

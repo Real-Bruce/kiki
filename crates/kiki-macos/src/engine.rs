@@ -15,6 +15,7 @@ pub(crate) enum Status {
     NoPermission = 6,
     HotkeyUnavailable = 7,
     TooLarge = 8,
+    UnsupportedCaptureColor = 9,
 }
 
 enum JobState {

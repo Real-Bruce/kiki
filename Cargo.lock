@@ -47,6 +47,7 @@ version = "0.0.0"
 dependencies = [
  "block2",
  "kiki-core",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",

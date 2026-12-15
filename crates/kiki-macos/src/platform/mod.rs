@@ -1,3 +1,4 @@
+mod bitmap;
 pub(crate) mod capture;
 pub(crate) mod hotkey;
 pub(crate) mod output;

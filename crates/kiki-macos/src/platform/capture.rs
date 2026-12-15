@@ -1,22 +1,23 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayMirrorsDisplay,
-    CGDisplayRotation, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
-    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGContext, CGDisplayBounds, CGDisplayMirrorsDisplay, CGDisplayRotation,
+    CGImage, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
+    SCCaptureDynamicRange, SCContentFilter, SCScreenshotManager, SCShareableContent,
+    SCStreamConfiguration,
 };
 
+use super::bitmap::{PREMULTIPLIED_BGRA8, srgb};
 use super::windows;
-use crate::desktop::{Desktop, Frame, MAX_CAPTURE_BYTES, MAX_OUTPUT_BYTES, union};
+use crate::desktop::{Desktop, Frame, MAX_CAPTURE_BYTES, packed_bgra_layout, union};
 use crate::engine::{Job, Status};
 use crate::window_targets::PointRect;
 
@@ -126,7 +127,7 @@ fn take_screenshots(content: &SCShareableContent, job: &Arc<Job>) -> Result<(), 
             let scale = f64::from(filter.pointPixelScale());
             let width = pixel_extent(rect.size.width, scale)?;
             let height = pixel_extent(rect.size.height, scale)?;
-            let (_, limit) = bitmap_layout(width, height)?;
+            let (_, limit) = packed_bgra_layout(width, height)?;
             total_bytes = total_bytes
                 .checked_add(limit)
                 .filter(|total| *total <= MAX_CAPTURE_BYTES)
@@ -135,6 +136,11 @@ fn take_screenshots(content: &SCShareableContent, job: &Arc<Job>) -> Result<(), 
             configuration.setWidth(width as usize);
             configuration.setHeight(height as usize);
             configuration.setShowsCursor(false);
+            // macOS 14 predates captureDynamicRange and supplies the default SDR path.
+            if objc2::available!(macos = 15.0) {
+                configuration.setCaptureDynamicRange(SCCaptureDynamicRange::SDR);
+            }
+            configuration.setPixelFormat(u32::from_be_bytes(*b"BGRA"));
             configuration.setColorSpaceName(kCGColorSpaceSRGB);
             requests.push(CaptureDisplay {
                 id,
@@ -236,24 +242,37 @@ fn pixel_extent(points: f64, scale: f64) -> Result<u32, Status> {
     Ok(pixels as u32)
 }
 
-fn bitmap_layout(width: u32, height: u32) -> Result<(u32, usize), Status> {
-    let stride = width.checked_mul(4).ok_or(Status::Invalid)?;
-    let length = (stride as usize)
-        .checked_mul(height as usize)
-        .ok_or(Status::Invalid)?;
-    if length == 0 {
-        return Err(Status::Invalid);
-    }
-    if length > MAX_OUTPUT_BYTES {
-        return Err(Status::TooLarge);
-    }
-    Ok((stride, length))
+fn content_headroom(image: &CGImage) -> f32 {
+    type GetContentHeadroom = unsafe extern "C" fn(*const CGImage) -> f32;
+    static GET_HEADROOM: OnceLock<Option<GetContentHeadroom>> = OnceLock::new();
+    let get_headroom = GET_HEADROOM.get_or_init(|| {
+        // SAFETY: Search the already loaded system frameworks for this exact CoreGraphics
+        // function. Dynamic lookup keeps the macOS 15 symbol optional on macOS 14.
+        let address =
+            unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"CGImageGetContentHeadroom".as_ptr()) };
+        if address.is_null() {
+            None
+        } else {
+            // SAFETY: CoreGraphics declares this symbol with the GetContentHeadroom signature.
+            Some(unsafe { std::mem::transmute::<*mut libc::c_void, GetContentHeadroom>(address) })
+        }
+    });
+    // SAFETY: The getter borrows a valid image for the duration of the call.
+    get_headroom.map_or(0.0, |get| unsafe { get(image) })
 }
 
 fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, Status> {
+    let source_space = CGImage::color_space(Some(image)).ok_or(Status::UnsupportedCaptureColor)?;
+    if CGImage::bits_per_component(Some(image)) != 8
+        || source_space.uses_itur_2100_tf()
+        || source_space.uses_extended_range()
+        || content_headroom(image) > 1.0
+    {
+        return Err(Status::UnsupportedCaptureColor);
+    }
     let width = u32::try_from(CGImage::width(Some(image))).map_err(|_| Status::Invalid)?;
     let height = u32::try_from(CGImage::height(Some(image))).map_err(|_| Status::Invalid)?;
-    let (stride, length) = bitmap_layout(width, height)?;
+    let (stride, length) = packed_bgra_layout(width, height)?;
     if length > limit {
         return Err(Status::Stale);
     }
@@ -262,10 +281,7 @@ fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, St
         .try_reserve_exact(length)
         .map_err(|_| Status::Failed)?;
     bytes.resize(length, 0);
-    // SAFETY: CoreGraphics exports this immutable CFString for the process lifetime.
-    let color_space =
-        CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).ok_or(Status::Failed)?;
-    let layout = CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0;
+    let color_space = srgb()?;
     // SAFETY: The checked allocation covers stride × height. The context is dropped before the
     // vector moves and no other code reads or mutates the bytes while CoreGraphics draws.
     let context = unsafe {
@@ -276,7 +292,7 @@ fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, St
             8,
             stride as usize,
             Some(&color_space),
-            layout,
+            PREMULTIPLIED_BGRA8,
         )
     }
     .ok_or(Status::Failed)?;
@@ -284,6 +300,8 @@ fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, St
         CGPoint::ZERO,
         CGSize::new(f64::from(width), f64::from(height)),
     );
+    // CoreGraphics reads the source row stride and profile (including Display P3) and
+    // converts to the destination's premultiplied BGRA8 sRGB representation.
     CGContext::draw_image(Some(&context), rect, Some(image));
     drop(context);
     Frame::new(bytes, width, height, stride, display_id)
@@ -292,7 +310,10 @@ fn copy_bgra(image: &CGImage, display_id: u32, limit: usize) -> Result<Frame, St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_core_graphics::CGBitmapContextCreateImage;
+    use objc2_core_graphics::{
+        CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo, kCGColorSpaceDisplayP3,
+        kCGColorSpaceITUR_2100_PQ,
+    };
 
     #[test]
     fn partial_desktop_waits_for_every_callback_and_releases_frames_on_failure() {
@@ -303,11 +324,15 @@ mod tests {
         };
         assert!(results.finish(Ok(frame())).is_none());
         assert_eq!(results.frames.len(), 1);
-        assert!(results.finish(Err(Status::Stale)).is_none());
+        assert!(
+            results
+                .finish(Err(Status::UnsupportedCaptureColor))
+                .is_none()
+        );
         assert!(results.frames.is_empty());
         assert!(matches!(
             results.finish(Ok(frame())),
-            Some(Err(Status::Stale))
+            Some(Err(Status::UnsupportedCaptureColor))
         ));
 
         let mut success = CaptureResults {
@@ -322,9 +347,9 @@ mod tests {
     fn capture_dimensions_use_backing_scale_and_checked_budget() {
         assert_eq!(pixel_extent(524.0, 2.0).unwrap(), 1048);
         assert_eq!(pixel_extent(184.0, 2.0).unwrap(), 368);
-        assert_eq!(bitmap_layout(1048, 368).unwrap(), (4192, 1_542_656));
+        assert_eq!(packed_bgra_layout(1048, 368).unwrap(), (4192, 1_542_656));
         assert!(pixel_extent(f64::NAN, 2.0).is_err());
-        assert!(bitmap_layout(8192, 8193).is_err());
+        assert!(packed_bgra_layout(8192, 8193).is_err());
     }
 
     #[test]
@@ -357,5 +382,42 @@ mod tests {
         let image = CGBitmapContextCreateImage(Some(&context)).unwrap();
         let frame = copy_bgra(&image, 42, 8).unwrap();
         assert_eq!(frame.bytes, [0, 0, 255, 255, 255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn converts_padded_display_p3_and_rejects_pq_before_drawing() {
+        let mut pixels = [0xA5_u8; 32];
+        pixels[..4].copy_from_slice(&[51, 102, 153, 255]);
+        pixels[16..20].copy_from_slice(&[26, 51, 77, 128]);
+        // SAFETY: Both color-space names are process-stable. The test allocation covers two
+        // complete 16-byte rows and stays live and untouched until the context and image drop.
+        let (image, _context, pq) = unsafe {
+            let space = CGColorSpace::with_name(Some(kCGColorSpaceDisplayP3)).unwrap();
+            let context = CGBitmapContextCreate(
+                pixels.as_mut_ptr().cast(),
+                1,
+                2,
+                8,
+                16,
+                Some(&space),
+                PREMULTIPLIED_BGRA8,
+            )
+            .unwrap();
+            let image = CGBitmapContextCreateImage(Some(&context)).unwrap();
+            let pq = CGColorSpace::with_name(Some(kCGColorSpaceITUR_2100_PQ)).unwrap();
+            (image, context, pq)
+        };
+        let frame = copy_bgra(&image, 42, 8).unwrap();
+        assert_eq!(frame.row_bytes, 4);
+        // ColorSync's conversion is compared with the reference P3-to-sRGB matrix
+        // and transfer curves, with room for 8-bit rounding at partial alpha.
+        for (actual, expected) in frame.bytes.iter().zip([38, 99, 162, 255, 20, 50, 81, 128]) {
+            assert!(actual.abs_diff(expected) <= 2, "{:?}", frame.bytes);
+        }
+        let tagged_hdr = CGImage::new_copy_with_color_space(Some(&image), Some(&pq)).unwrap();
+        assert!(matches!(
+            copy_bgra(&tagged_hdr, 42, 8),
+            Err(Status::UnsupportedCaptureColor)
+        ));
     }
 }

@@ -80,6 +80,26 @@ struct CaptureTests {
         #expect(state.shortcutError == nil)
     }
 
+    @Test func unsupportedCaptureColorIsReportedAndCanBeRetried() throws {
+        let engine = FakeEngine()
+        engine.allowed = true
+        let state = CaptureState(engine: engine)
+        let id = try state.begin()
+        do {
+            try EngineFailure.check(KikiStatus(KIKI_UNSUPPORTED_CAPTURE_COLOR))
+            Issue.record("Expected a capture color error")
+        } catch {
+            #expect(error as? EngineFailure == .unsupportedCaptureColor)
+            state.cancel()
+            state.report(error)
+        }
+        #expect(engine.cancelled == id)
+        #expect(state.permissionGranted)
+        #expect(state.statusMessage?.contains("HDR") == true)
+        _ = try state.begin()
+        #expect(state.statusMessage == nil)
+    }
+
     @Test func cropsPaddedFrameAndWritesCleanPNGWithRetry() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture()
@@ -241,6 +261,72 @@ struct CaptureTests {
         #expect(try rgba(image, x: 200, y: 100) == [0, 0, 0, 0])
         #expect(try rgba(image, x: 239, y: 100) == [0, 0, 0, 0])
         #expect(try rgba(image, x: 240, y: 100) == [255, 59, 64, 255])
+    }
+
+    @Test func roundedCompositeKeepsInkInsideMaskAndMatchesSavedPNG() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture(withGap: true)
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 120, y: 100))
+        try engine.edit(session: session, action: KIKI_PEN)
+        try drag(engine, session, from: CGPoint(x: -92, y: 8), to: CGPoint(x: -30, y: 75))
+        let snapshot = try engine.export(session: session)
+        let square = try snapshot.render()
+        let rounded = try snapshot.render(cornerRadius: 79)
+        engine.close()
+        #expect(rounded.width == 440 && rounded.height == 200)
+        #expect(rounded.colorSpace?.name == CGColorSpace.sRGB)
+        #expect(try rgba(square, x: 16, y: 16) == [255, 59, 64, 255])
+        #expect(try rgba(rounded, x: 16, y: 16) == [0, 0, 0, 0])
+        #expect(try rgba(rounded, x: 140, y: 150) == [255, 59, 64, 255])
+        let edge = try rgba(rounded, x: 416, y: 23)
+        #expect(edge[3] > 0 && edge[3] < 255)
+        #expect(abs(Int(edge[0]) - (180 * Int(edge[3]) + 127) / 255) <= 1)
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("圆角.png")
+        try rounded.encodePNG().save(to: file.path)
+        let decoded = try decode(Data(contentsOf: file))
+        #expect(decoded.width == 440 && decoded.height == 200)
+        for (x, y) in [(16, 16), (140, 150), (416, 23), (220, 100), (439, 199)] {
+            let expected = try rgba(rounded, x: x, y: y)
+            let actual = try rgba(decoded, x: x, y: y)
+            #expect(actual[3] == expected[3])
+            #expect(zip(actual, expected).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 })
+        }
+        #expect(try rgba(decoded, x: 220, y: 100) == [0, 0, 0, 0])
+    }
+
+    @Test func roundedOnePixelAppliesCoverageOnceAcrossFourCorners() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginFixture(label: "012")
+        let frame = try #require(try engine.takeFrame(session: session))
+        try engine.edit(session: session, action: KIKI_FULL_SCREEN, display: frame.displayID)
+        let rounded = try engine.export(session: session).render(cornerRadius: 256)
+        #expect(rounded.width == 1 && rounded.height == 1)
+        #expect(try rgba(rounded, x: 0, y: 0) == [101, 50, 2, 200])
+    }
+
+    @Test(arguments: [UInt32(4096), 4097])
+    func roundedWidePNGKeepsSamplesAtTheRightEdge(_ width: UInt32) throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: width, height: 159)
+        let frame = try #require(try engine.takeFrame(session: session))
+        try engine.edit(session: session, action: KIKI_FULL_SCREEN, display: frame.displayID)
+        let wide = try engine.export(session: session).render(cornerRadius: 256)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("宽图.png")
+        try wide.encodePNG().save(to: file.path)
+        let decoded = try decode(Data(contentsOf: file))
+        #expect(decoded.width == Int(width) && decoded.height == 159)
+        #expect(try rgba(decoded, x: Int(width) - 1, y: 0) == [0, 0, 0, 0])
+        for x in (Int(width) - 2)..<Int(width) {
+            #expect(try rgba(decoded, x: x, y: 79) == [100, 79, UInt8(truncatingIfNeeded: x), 255])
+        }
     }
 
     @Test func nestedRectanglesHitFrontmostOutlineAndKeepHandlesOverOtherTools() throws {

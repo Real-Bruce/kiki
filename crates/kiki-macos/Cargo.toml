@@ -10,6 +10,7 @@ crate-type = ["staticlib"]
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 kiki-core = { path = "../kiki-core" }
+libc = { version = "=0.2.191", default-features = false }
 block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
 objc2 = { version = "=0.6.4", default-features = false, features = ["std"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFAttributedString", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <CoreGraphics/CGImage.h>
 
 typedef struct KikiEngine KikiEngine;
 typedef struct KikiDesktop KikiDesktop;
@@ -22,6 +23,7 @@ enum {
     KIKI_NO_PERMISSION = 6,
     KIKI_HOTKEY_UNAVAILABLE = 7,
     KIKI_TOO_LARGE = 8,
+    KIKI_UNSUPPORTED_CAPTURE_COLOR = 9,
 };
 
 // The frame owns premultiplied BGRA8 bytes in sRGB, top row first.
@@ -154,7 +156,9 @@ KikiStatus kiki_engine_commit_text(KikiEngine *engine, uint64_t session, const u
 // (including an empty slice for empty text). Otherwise pass NULL. Encoding can run off-thread.
 KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, const KikiTextInput *text,
     KikiExport **export_job);
-KikiStatus kiki_export_encode(const KikiExport *export_job, KikiPng **png);
+// The caller owns the returned immutable CGImage (premultiplied BGRA8 in sRGB).
+KikiStatus kiki_export_render(const KikiExport *export_job, uint16_t corner_radius, CGImageRef *image);
+KikiStatus kiki_image_encode_png(CGImageRef image, KikiPng **png);
 void kiki_export_release(KikiExport *export_job);
 void kiki_png_release(KikiPng *png);
 KikiStatus kiki_png_save(const KikiPng *png, const uint8_t *path, size_t length);
@@ -165,7 +169,8 @@ KikiStatus kiki_png_publish(const KikiPng *png);
 #ifdef KIKI_DEBUG
 KikiStatus kiki_engine_begin_fixture(KikiEngine *engine, const uint8_t *label,
     size_t label_length, uint64_t *session);
-KikiStatus kiki_engine_begin_editor_fixture(KikiEngine *engine, uint64_t *session);
+KikiStatus kiki_engine_begin_editor_fixture(KikiEngine *engine, uint32_t width, uint32_t height,
+    uint64_t *session);
 KikiStatus kiki_engine_begin_mixed_fixture(KikiEngine *engine, uint8_t with_gap, uint64_t *session);
 #endif
 
