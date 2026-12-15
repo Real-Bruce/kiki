@@ -169,14 +169,8 @@ struct KikiSettings: View {
                             preferences.update { $0.screenshot.color = rgb }
                         }
                     }
-                    if screenshot.includes(.rectangle) { strokeSlider("矩形线宽", tool: .rectangle) }
-                    if screenshot.includes(.arrow) { strokeSlider("箭头线宽", tool: .arrow) }
-                    if screenshot.includes(.pen) { strokeSlider("画笔线宽", tool: .pen) }
-                    if screenshot.includes(.text) {
-                        sizeSlider("文字字号", value: Binding(
-                            get: { Double(preferences.values.screenshot.textSize) },
-                            set: { value in preferences.update { $0.screenshot.textSize = UInt16(value.rounded()) } }
-                        ), parameter: .text)
+                    ForEach(DrawingTool.allCases.filter(screenshot.includes), id: \.self) { tool in
+                        sizeSlider(tool, value: screenshot[size: tool])
                     }
                 }
             }
@@ -187,34 +181,17 @@ struct KikiSettings: View {
         }
     }
 
-    private func strokeSlider(_ name: String, tool: DrawingTool) -> some View {
-        sizeSlider(name, value: Binding(
-            get: { Double(preferences.values.screenshot[width: tool]) },
-            set: { value in preferences.update { $0.screenshot[width: tool] = UInt8(value.rounded()) } }
-        ), parameter: .stroke)
-    }
-
-    private func sizeSlider(_ name: String, value: Binding<Double>, parameter: AnnotationSize) -> some View {
-        LabeledContent(name) {
-            HStack(spacing: 8) {
-                Slider(value: value, in: parameter.sliderRange)
-                    .controlSize(.small)
-                    .frame(maxWidth: 190)
-                    .background {
-                        SliderScroll(enabled: preferences.canEdit) { scroll, delta, precise in
-                            let current = Int(value.wrappedValue)
-                            let next = scroll.adjust(current, within: parameter.range, delta: delta, precise: precise)
-                            if next != current { value.wrappedValue = Double(next) }
-                        }
-                    }
-                    .accessibilityLabel(name)
-                    .accessibilityValue("\(Int(value.wrappedValue)) 像素")
-                Text("\(Int(value.wrappedValue)) px")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
-                    .accessibilityHidden(true)
-            }
+    private func sizeSlider(_ tool: DrawingTool, value: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(tool.sizeLabel)
+            Spacer(minLength: 8)
+            SettingsSizeSlider(tool: tool, preferences: preferences)
+                .frame(width: 190, height: 18)
+            Text("\(value) px")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 48, alignment: .trailing)
+                .accessibilityHidden(true)
         }
     }
 

@@ -7,13 +7,6 @@ enum AnnotationSize {
     var label: String { self == .text ? "字号" : "线宽" }
     var range: ClosedRange<Int> { self == .text ? 8...256 : 1...64 }
     var sliderRange: ClosedRange<Double> { Double(range.lowerBound)...Double(range.upperBound) }
-    var invalidInput: String { "请输入 \(range.lowerBound)–\(range.upperBound) px 的整数\(label)。" }
-
-    func parse(_ input: String) -> Int? {
-        guard !input.isEmpty, input.utf8.allSatisfy({ (48...57).contains($0) }),
-              let value = Int(input), range.contains(value) else { return nil }
-        return value
-    }
 }
 
 struct PixelScroll {
@@ -33,136 +26,72 @@ struct PixelScroll {
     }
 }
 
-struct PixelValueInput: NSViewRepresentable {
-    let parameter: AnnotationSize
-    let value: Int
-    let enabled: Bool
-    let canEdit: () -> Bool
-    let onBegin: (PixelValueField) -> Void
-    let onSubmit: (String) -> Int
-    let onReturn: () -> Void
+struct SettingsSizeSlider: NSViewRepresentable {
+    @Environment(\.colorScheme) private var colorScheme
+    let tool: DrawingTool
+    let preferences: PreferencesStore
 
-    func makeNSView(context: Context) -> PixelValueField {
-        let field = PixelValueField()
-        field.delegate = field
-        field.isEditable = true
-        field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        field.alignment = .right
-        field.isBezeled = true
-        field.bezelStyle = .roundedBezel
-        field.focusRingType = .default
-        field.cell?.usesSingleLineMode = true
-        updateNSView(field, context: context)
-        return field
+    func makeNSView(context: Context) -> Control {
+        Control(tool: tool, preferences: preferences)
     }
 
-    func updateNSView(_ field: PixelValueField, context: Context) {
-        field.value = value
-        field.isEnabled = enabled
-        field.canEdit = canEdit
-        field.onBegin = onBegin
-        field.onSubmit = onSubmit
-        field.onReturn = onReturn
-        field.setAccessibilityLabel("\(parameter.label)，单位像素")
-        field.toolTip = "输入 \(parameter.range.lowerBound)–\(parameter.range.upperBound) px"
-        if field.currentEditor() == nil { field.stringValue = String(value) }
-    }
-}
-
-final class PixelValueField: NSTextField, NSTextFieldDelegate {
-    var value = 0
-    var canEdit: (() -> Bool)?
-    var onBegin: ((PixelValueField) -> Void)?
-    var onSubmit: ((String) -> Int)?
-    var onReturn: (() -> Void)?
-    private var discard = false
-    private var shouldSubmit = false
-
-    override func mouseDown(with event: NSEvent) {
-        guard canEdit?() != false else { return }
-        super.mouseDown(with: event)
+    func updateNSView(_ slider: Control, context: Context) {
+        slider.syncFromPreferences()
+        slider.trackFillColor = NSColor(Color.kikiAccent(colorScheme))
     }
 
-    func finish(commit: Bool) -> Bool {
-        guard let editor = currentEditor() as? NSTextView, let window else { return true }
-        if commit && editor.hasMarkedText() { return false }
-        discard = !commit
-        defer { discard = false }
-        return window.makeFirstResponder(nil)
-    }
-
-    func control(_ control: NSControl, textShouldBeginEditing fieldEditor: NSText) -> Bool {
-        guard canEdit?() != false else { return false }
-        onBegin?(self)
-        return true
-    }
-
-    func controlTextDidChange(_ notification: Notification) {
-        shouldSubmit = true
-    }
-
-    func controlTextDidEndEditing(_ notification: Notification) {
-        // Moving focus through an untouched field must never copy an object's size into defaults.
-        let submitted = shouldSubmit && !discard ? (onSubmit?(stringValue) ?? value) : value
-        shouldSubmit = false
-        value = submitted
-        stringValue = String(submitted)
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard !textView.hasMarkedText() else { return false }
-        let enter = command == #selector(NSResponder.insertNewline(_:))
-        guard enter || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        if enter { shouldSubmit = true }
-        if finish(commit: enter) { onReturn?() }
-        return true
-    }
-}
-
-struct SliderScroll: NSViewRepresentable {
-    let enabled: Bool
-    let onScroll: (inout PixelScroll, Double, Bool) -> Void
-
-    func makeNSView(context: Context) -> Target { Target() }
-
-    func updateNSView(_ view: Target, context: Context) {
-        view.onScroll = enabled ? onScroll : nil
-    }
-
-    static func dismantleNSView(_ view: Target, coordinator: ()) { view.stopMonitoring() }
-
-    final class Target: NSView {
-        var onScroll: ((inout PixelScroll, Double, Bool) -> Void)?
-        private var monitor: Any?
+    final class Control: NSSlider {
+        private let tool: DrawingTool
+        private weak var preferences: PreferencesStore?
         private var scroll = PixelScroll()
-        private var lastEvent = 0.0
+        private var lastScroll = 0.0
 
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        init(tool: DrawingTool, preferences: PreferencesStore) {
+            self.tool = tool
+            self.preferences = preferences
+            super.init(frame: .zero)
+            let range = tool.sizeParameter.sliderRange
+            minValue = range.lowerBound
+            maxValue = range.upperBound
+            controlSize = .small
+            isContinuous = true
+            target = self
+            action = #selector(sizeChanged(_:))
+            setAccessibilityLabel("\(tool.sizeLabel)，单位像素")
+            syncFromPreferences()
+        }
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            stopMonitoring()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                self?.handleScroll(event) == true ? nil : event
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        func syncFromPreferences() {
+            guard let preferences else { return }
+            isEnabled = preferences.canEdit
+            let value = preferences.values.screenshot[size: tool]
+            if Int(doubleValue.rounded()) != value { doubleValue = Double(value) }
+        }
+
+        @objc func sizeChanged(_ sender: NSSlider) {
+            guard isEnabled else { return }
+            preferences?.setScreenshotSize(Int(sender.doubleValue.rounded()), for: tool)
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            let delta = event.scrollingDeltaY
+            guard isEnabled, delta.isFinite, delta != 0, abs(delta) >= abs(event.scrollingDeltaX) else {
+                super.scrollWheel(with: event)
+                return
             }
-        }
-
-        func stopMonitoring() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-        }
-
-        private func handleScroll(_ event: NSEvent) -> Bool {
-            guard let onScroll, let window, window === event.window,
-                  visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return false }
-            let delta = Double(event.scrollingDeltaY)
-            guard delta.isFinite, delta != 0, abs(delta) >= abs(event.scrollingDeltaX) else { return false }
-            guard event.momentumPhase.isEmpty else { return true }
-            if event.phase.contains(.began) || event.timestamp - lastEvent >= 0.24 { scroll = PixelScroll() }
-            lastEvent = event.timestamp
-            onScroll(&scroll, delta, event.hasPreciseScrollingDeltas)
-            return true
+            guard event.momentumPhase.isEmpty else { return }
+            if event.phase.contains(.began) || event.timestamp - lastScroll >= 0.24 { scroll = PixelScroll() }
+            lastScroll = event.timestamp
+            let current = Int(doubleValue.rounded())
+            let next = scroll.adjust(current, within: tool.sizeParameter.range, delta: delta,
+                                     precise: event.hasPreciseScrollingDeltas)
+            if next != current {
+                doubleValue = Double(next)
+                sizeChanged(self)
+            }
         }
     }
 }

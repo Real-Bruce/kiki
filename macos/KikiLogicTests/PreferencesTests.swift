@@ -145,7 +145,7 @@ struct PreferencesTests {
 
         let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
                                        preferences: preferences)
-        model.onStrokeWidthChanged = { tool, width in store.update { $0.screenshot[width: tool] = width } }
+        model.onStrokeWidthChanged = { tool, width in store.setScreenshotSize(Int(width), for: tool) }
         model.onAnnotationColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
         #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
@@ -156,8 +156,10 @@ struct PreferencesTests {
         #expect(model.annotations?.items.first?.width == 14)
         #expect(model.annotations?.items.first?.rgb == 0x007AFF)
 
-        #expect(model.submitSizeInput("65") == 14 && store.values.screenshot.penWidth == 14)
-        #expect(model.submitSizeInput("23") == 23)
+        model.setParameterValue(65)
+        #expect(model.strokeWidth == 14 && store.values.screenshot.penWidth == 14)
+        model.setParameterValue(23)
+        model.finishSizeAdjustment()
         model.perform(.undo)
         #expect(model.annotations?.items.first?.width == 14 && store.values.screenshot.penWidth == 23)
         model.perform(.pen)
@@ -166,8 +168,8 @@ struct PreferencesTests {
         model.drag(KIKI_DRAG_BEGIN, point: onStroke)
         model.drag(KIKI_DRAG_END, point: onStroke)
         #expect(model.strokeWidth == 14 && store.values.screenshot.penWidth == 23)
-        #expect(model.submitSizeInput("14") == 14 && store.values.screenshot.penWidth == 14)
-        #expect(model.submitSizeInput("23") == 23)
+        model.setParameterValue(23)
+        model.finishSizeAdjustment()
         model.setAnnotationColor(0x34C759)
         #expect(store.values.screenshot.penWidth == 23 && store.values.screenshot.color == 0x34C759)
         #expect(store.values.screenshot.arrowWidth == 3 && store.values.screenshot.rectangleWidth == 3)
@@ -178,6 +180,34 @@ struct PreferencesTests {
         #expect(model.annotations?.items.first?.width == 23)
         #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
         #expect(throws: EngineFailure.busy) { try engine.applyCapturePreferences(session: session, store.values.screenshot) }
+        await store.flush()
+    }
+
+    @Test func settingsSlidersWriteOnlyTheirOwnToolAndReload() async throws {
+        let storage = RecordingPreferencesStorage()
+        let store = PreferencesStore(storage: storage)
+        await store.load()
+        let tools = DrawingTool.allCases
+        let sliders = tools.map { SettingsSizeSlider.Control(tool: $0, preferences: store) }
+        var expected = [3, 3, 3, 24]
+
+        for (index, value) in [6, 16, 21, 91].enumerated() {
+            let slider = sliders[index]
+            slider.doubleValue = Double(value)
+            #expect(slider.target === slider)
+            #expect(slider.action == #selector(SettingsSizeSlider.Control.sizeChanged(_:)))
+            slider.sizeChanged(slider)
+            expected[index] = value
+            #expect(tools.map { store.values.screenshot[size: $0] } == expected)
+        }
+        await store.flush()
+        let reopened = PreferencesStore(storage: storage)
+        await reopened.load()
+        #expect(tools.map { reopened.values.screenshot[size: $0] } == expected)
+
+        store.resetScreenshot()
+        sliders.forEach { $0.syncFromPreferences() }
+        #expect(sliders.map(\.integerValue) == [3, 3, 3, 24])
         await store.flush()
     }
 

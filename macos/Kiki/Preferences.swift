@@ -11,6 +11,17 @@ enum KikiAppearance: String, CaseIterable, Codable, Sendable {
 
 enum DrawingTool: UInt8, CaseIterable, Sendable {
     case rectangle = 1, arrow = 2, pen = 4, text = 8
+
+    var sizeParameter: AnnotationSize { self == .text ? .text : .stroke }
+
+    var sizeLabel: String {
+        switch self {
+        case .rectangle: return "矩形线宽"
+        case .arrow: return "箭头线宽"
+        case .pen: return "画笔线宽"
+        case .text: return "文字字号"
+        }
+    }
 }
 
 struct ScreenshotPreferences: Codable, Equatable, Sendable {
@@ -28,28 +39,29 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
         if enabled { tools |= tool.rawValue } else { tools &= ~tool.rawValue }
     }
 
-    subscript(width tool: DrawingTool) -> UInt8 {
+    subscript(size tool: DrawingTool) -> Int {
         get {
             switch tool {
-            case .rectangle: return rectangleWidth
-            case .arrow: return arrowWidth
-            case .pen: return penWidth
-            case .text: return 3
+            case .rectangle: return Int(rectangleWidth)
+            case .arrow: return Int(arrowWidth)
+            case .pen: return Int(penWidth)
+            case .text: return Int(textSize)
             }
         }
         set {
+            guard tool.sizeParameter.range.contains(newValue) else { return }
             switch tool {
-            case .rectangle: rectangleWidth = newValue
-            case .arrow: arrowWidth = newValue
-            case .pen: penWidth = newValue
-            case .text: break
+            case .rectangle: rectangleWidth = UInt8(newValue)
+            case .arrow: arrowWidth = UInt8(newValue)
+            case .pen: penWidth = UInt8(newValue)
+            case .text: textSize = UInt16(newValue)
             }
         }
     }
 
     var valid: Bool {
-        tools <= 15 && color <= 0xFFFFFF && AnnotationSize.text.range.contains(Int(textSize))
-            && [rectangleWidth, arrowWidth, penWidth].allSatisfy { AnnotationSize.stroke.range.contains(Int($0)) }
+        tools <= 15 && color <= 0xFFFFFF
+            && DrawingTool.allCases.allSatisfy { $0.sizeParameter.range.contains(self[size: $0]) }
     }
 }
 
@@ -213,6 +225,10 @@ final class PreferencesStore: ObservableObject {
         dirty = next != saved || writing != nil
         status = dirty ? .saving : .saved
         scheduleWrite(after: debounce)
+    }
+
+    func setScreenshotSize(_ size: Int, for tool: DrawingTool) {
+        update { $0.screenshot[size: tool] = size }
     }
 
     func resetScreenshot() { update { $0.screenshot = ScreenshotPreferences() } }

@@ -219,13 +219,13 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             self?.preferences.update { $0.saveDirectory = directory.path }
         }
         model.onStrokeWidthChanged = { [weak self] tool, width in
-            self?.preferences.update { $0.screenshot[width: tool] = width }
+            self?.preferences.setScreenshotSize(Int(width), for: tool)
         }
         model.onAnnotationColorChanged = { [weak self] rgb in
             self?.preferences.update { $0.screenshot.color = rgb }
         }
         model.onTextSizeChanged = { [weak self] size in
-            self?.preferences.update { $0.screenshot.textSize = size }
+            self?.preferences.setScreenshotSize(Int(size), for: .text)
         }
         editor = model
         NSApp.activate()
@@ -287,19 +287,11 @@ private final class FreezeWindow: NSWindow {
     var onSpace: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
     var allowsTextFocus: (() -> Bool)?
-    private var parameterEditor: NSTextView? {
-        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
-        return editor
-    }
-
     override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
         else { return super.performKeyEquivalent(with: event) }
-        if let parameterEditor, action != .save || parameterEditor.hasMarkedText() {
-            return super.performKeyEquivalent(with: event)
-        }
         if isEditingText?() == true,
            action != .save || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
             return super.performKeyEquivalent(with: event)
@@ -309,7 +301,7 @@ private final class FreezeWindow: NSWindow {
     }
 
     override func keyDown(with event: NSEvent) {
-        if isEditingText?() == true || parameterEditor != nil { super.keyDown(with: event); return }
+        if isEditingText?() == true { super.keyDown(with: event); return }
         if event.keyCode == 49 {
             onSpace?(true)
         } else if let action = CaptureAction.keyboardAction(event) {
@@ -322,13 +314,13 @@ private final class FreezeWindow: NSWindow {
     override func keyUp(with event: NSEvent) {
         if event.keyCode == 49 {
             onSpace?(false)
-            if isEditingText?() != true && parameterEditor == nil { return }
+            if isEditingText?() != true { return }
         }
         super.keyUp(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if parameterEditor == nil, !(firstResponder is CaptureTextView) { onAction?(.cancel) }
+        if !(firstResponder is CaptureTextView) { onAction?(.cancel) }
     }
 }
 
