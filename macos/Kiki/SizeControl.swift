@@ -76,6 +76,7 @@ final class PixelValueField: NSTextField, NSTextFieldDelegate {
     var onSubmit: ((String) -> Int)?
     var onReturn: (() -> Void)?
     private var discard = false
+    private var shouldSubmit = false
 
     override func mouseDown(with event: NSEvent) {
         guard canEdit?() != false else { return }
@@ -96,19 +97,25 @@ final class PixelValueField: NSTextField, NSTextFieldDelegate {
         return true
     }
 
+    func controlTextDidChange(_ notification: Notification) {
+        shouldSubmit = true
+    }
+
     func controlTextDidEndEditing(_ notification: Notification) {
-        let submitted = discard ? value : (onSubmit?(stringValue) ?? value)
+        // Moving focus through an untouched field must never copy an object's size into defaults.
+        let submitted = shouldSubmit && !discard ? (onSubmit?(stringValue) ?? value) : value
+        shouldSubmit = false
         value = submitted
         stringValue = String(submitted)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         guard !textView.hasMarkedText() else { return false }
-        if command == #selector(NSResponder.insertNewline(_:)) || command == #selector(NSResponder.cancelOperation(_:)) {
-            if finish(commit: command != #selector(NSResponder.cancelOperation(_:))) { onReturn?() }
-            return true
-        }
-        return false
+        let enter = command == #selector(NSResponder.insertNewline(_:))
+        guard enter || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        if enter { shouldSubmit = true }
+        if finish(commit: enter) { onReturn?() }
+        return true
     }
 }
 

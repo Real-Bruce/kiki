@@ -587,6 +587,26 @@ struct CaptureTests {
         #expect(scroll.adjust(255, within: AnnotationSize.text.range, delta: 50, precise: true) == 256)
     }
 
+    @Test func leavingAnUntouchedNumberFieldDoesNotSubmitItsValue() {
+        let field = PixelValueField()
+        field.value = 14
+        field.stringValue = "14"
+        var submissions: [String] = []
+        field.onSubmit = { text in
+            submissions.append(text)
+            return 18
+        }
+        let end = Notification(name: NSControl.textDidEndEditingNotification, object: field)
+        field.controlTextDidEndEditing(end)
+        #expect(submissions.isEmpty && field.stringValue == "14")
+
+        field.stringValue = "018"
+        field.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        field.controlTextDidEndEditing(end)
+        field.controlTextDidEndEditing(end)
+        #expect(submissions == ["018"] && field.stringValue == "18")
+    }
+
     @Test func textLimitCountsSurrogatePairsAndWindowsLineBreaksWithoutLosingDraft() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginMixedFixture()
