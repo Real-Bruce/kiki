@@ -41,6 +41,7 @@ final class CaptureAnnotations {
     var layout: KikiRenderLayout { view.layout }
     var flags: Int { Int(view.flags) }
     var width: Int { Int(view.width) }
+    var textSize: Int { Int(view.text_size) }
     var rgb: UInt32 { view.rgb }
 
     func drawText(of item: KikiAnnotation, in context: CGContext) {
@@ -139,7 +140,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 8, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 9, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -231,8 +232,12 @@ final class RustEngineClient: EngineClient {
         try EngineFailure.check(kiki_engine_stroke_width(handle, session, width))
     }
 
-    func strokeColor(session: UInt64, rgb: UInt32) throws {
-        try EngineFailure.check(kiki_engine_stroke_color(handle, session, rgb))
+    func setTextSize(session: UInt64, size: UInt16) throws {
+        try EngineFailure.check(kiki_engine_text_size(handle, session, size))
+    }
+
+    func annotationColor(session: UInt64, rgb: UInt32) throws {
+        try EngineFailure.check(kiki_engine_annotation_color(handle, session, rgb))
     }
 
     func annotations(session: UInt64) throws -> CaptureAnnotations {

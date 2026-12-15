@@ -127,7 +127,24 @@ struct KikiSettings: View {
         let screenshot = preferences.values.screenshot
         return Group {
             Section("工具条") {
-                DisclosureGroup(isExpanded: $windowState.toolsExpanded) {
+                Button {
+                    windowState.toolsExpanded.toggle()
+                } label: {
+                    ToolbarPreview(preferences: screenshot)
+                        .padding(.horizontal, 20)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: windowState.toolsExpanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("截图工具条与工具开关")
+                .accessibilityValue(windowState.toolsExpanded ? "已展开" : "已收起")
+                if windowState.toolsExpanded {
                     ForEach(CaptureAction.toolbar.filter { $0.drawingTool != nil }, id: \.self) { action in
                         if let tool = action.drawingTool {
                             Toggle(isOn: Binding(
@@ -139,9 +156,6 @@ struct KikiSettings: View {
                             .toggleStyle(.switch)
                         }
                     }
-                } label: {
-                    ToolbarPreview(preferences: screenshot)
-                        .accessibilityLabel("截图工具条与工具开关")
                 }
                 Toggle("显示操作提示", isOn: Binding(
                     get: { preferences.values.screenshot.showsHints },

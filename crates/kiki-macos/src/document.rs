@@ -18,6 +18,7 @@ use crate::engine::Status;
 use crate::platform::text::TextLayout;
 
 pub(crate) const MAX_TEXT_UTF16: usize = 16_384;
+const TEXT_STYLE_INDEX: usize = 3;
 
 #[repr(C)]
 pub(crate) struct CapturePreferences {
@@ -555,8 +556,65 @@ impl Document {
         matches!(self.editor.tool, Tool::Arrow | Tool::Rectangle | Tool::Pen)
     }
 
-    pub(crate) fn stroke_style(&self) -> Style {
+    fn selected_text(&self) -> Option<(usize, &Object)> {
+        let index = self.editor.selected?;
+        let object = self.editor.objects().get(index)?;
+        matches!(object.shape, Shape::Text { .. }).then_some((index, object))
+    }
+
+    pub(crate) fn annotation_style(&self) -> Style {
+        if self.editor.tool == Tool::Text {
+            if let Some(draft) = &self.text_draft {
+                return draft.style;
+            }
+            if let Some((_, object)) = self.selected_text() {
+                return object.style;
+            }
+        }
         self.editor.style()
+    }
+
+    pub(crate) fn current_text_size(&self) -> u16 {
+        if let Some(draft) = &self.text_draft {
+            return draft.size as u16;
+        }
+        if let Some((_, object)) = self.selected_text()
+            && let Shape::Text { size, .. } = object.shape
+        {
+            return size as u16;
+        }
+        self.editor.text_size
+    }
+
+    pub(crate) fn set_text_size(&mut self, size: u16) -> Result<(), Status> {
+        let (min, max) = CaptureParameter::TextSize.bounds();
+        if self.editor.tool != Tool::Text || !(min..=max).contains(&size) {
+            return Err(Status::Invalid);
+        }
+        if self.drag_in_progress() {
+            return Err(Status::Busy);
+        }
+        let font_size = f32::from(size);
+        if let Some(draft) = self.text_draft.as_mut() {
+            draft.size = font_size;
+        } else if let Some((index, object)) = self.selected_text()
+            && let Shape::Text {
+                bounds,
+                ref content,
+                size: previous,
+                wrap_width,
+                ..
+            } = object.shape
+            && previous != font_size
+        {
+            let layout = self.plan().ok_or(Status::TooLarge)?.layout;
+            let measured = TextLayout::new(content, f64::from(font_size), f64::from(wrap_width))?;
+            let anchor = self.editor.text_resize_anchor(index, bounds);
+            let bounds = text_bounds(text_center(anchor), &measured, layout);
+            self.editor.resize_text(index, bounds, font_size);
+        }
+        self.editor.text_size = size;
+        Ok(())
     }
 
     pub(crate) fn stroke_width(&mut self, width: u8) -> Result<(), Status> {
@@ -573,14 +631,28 @@ impl Document {
         Ok(())
     }
 
-    pub(crate) fn stroke_color(&mut self, color: [u8; 3]) -> Result<(), Status> {
-        if self.selection.active() || self.editor.active() {
+    pub(crate) fn annotation_color(&mut self, color: [u8; 3]) -> Result<(), Status> {
+        if self.drag_in_progress() {
             return Err(Status::Busy);
         }
-        if !self.stroke_tool() {
+        if self.editor.tool == Tool::Text {
+            if let Some(draft) = self.text_draft.as_mut() {
+                draft.style.color = color;
+            } else if let Some((index, object)) = self.selected_text()
+                && object.style.color != color
+            {
+                let mut object = object.clone();
+                object.style.color = color;
+                self.editor
+                    .commit_text(Some(index), object)
+                    .map_err(|_| Status::Failed)?;
+            }
+            self.editor.styles[TEXT_STYLE_INDEX].color = color;
+        } else if self.stroke_tool() {
+            self.editor.set_stroke_color(color);
+        } else {
             return Err(Status::Invalid);
         }
-        self.editor.set_stroke_color(color);
         Ok(())
     }
 

@@ -146,7 +146,7 @@ struct PreferencesTests {
         let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
                                        preferences: preferences)
         model.onStrokeWidthChanged = { tool, width in store.update { $0.screenshot[width: tool] = width } }
-        model.onStrokeColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
+        model.onAnnotationColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
         #expect(model.toolbarActions == [.pen, .undo, .save, .copy, .cancel])
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
         model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
@@ -157,8 +157,8 @@ struct PreferencesTests {
         #expect(model.annotations?.items.first?.rgb == 0x007AFF)
 
         model.setStrokeWidth(23)
-        model.finishWidthAdjustment()
-        model.setStrokeColor(0x34C759)
+        model.finishSizeAdjustment()
+        model.setAnnotationColor(0x34C759)
         #expect(store.values.screenshot.penWidth == 23 && store.values.screenshot.color == 0x34C759)
         model.perform(.undo)
         #expect(model.annotations?.items.first?.rgb == 0x007AFF)

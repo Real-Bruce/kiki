@@ -46,6 +46,7 @@ struct AnnotationsView {
     layout: RenderLayout,
     flags: u32,
     rgb: u32,
+    text_size: u16,
     width: u8,
 }
 
@@ -194,7 +195,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    8
+    9
 }
 
 #[unsafe(no_mangle)]
@@ -463,7 +464,16 @@ unsafe extern "C" fn kiki_engine_stroke_width(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn kiki_engine_stroke_color(
+unsafe extern "C" fn kiki_engine_text_size(engine: *mut Engine, session: u64, size: u16) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.set_text_size(size)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_annotation_color(
     engine: *mut Engine,
     session: u64,
     rgb: u32,
@@ -475,7 +485,7 @@ unsafe extern "C" fn kiki_engine_stroke_color(
         if reserved != 0 {
             return Err(Status::Invalid);
         }
-        engine.document(session)?.stroke_color([r, g, b])
+        engine.document(session)?.annotation_color([r, g, b])
     })
 }
 
@@ -501,7 +511,7 @@ unsafe extern "C" fn kiki_engine_annotations(
             .plan()
             .map_or_else(RenderLayout::default, |plan| plan.layout);
         let snapshot = Box::new(document.annotations(layout)?);
-        let style = document.stroke_style();
+        let style = document.annotation_style();
         // SAFETY: The checked output buffers are writable. The two arrays remain owned by the
         // snapshot until the caller releases it; the engine and document are not borrowed.
         unsafe {
@@ -513,6 +523,7 @@ unsafe extern "C" fn kiki_engine_annotations(
                 layout,
                 flags: document.edit_flags(),
                 rgb: rgb(style.color),
+                text_size: document.current_text_size(),
                 width: style.width as u8,
             });
             output.write(Box::into_raw(snapshot));

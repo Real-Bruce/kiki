@@ -113,17 +113,22 @@ final class CaptureEditorModel: ObservableObject {
     var onBusyChange: ((Bool) -> Void)?
     var onSaved: ((URL) -> Void)?
     var onStrokeWidthChanged: ((DrawingTool, UInt8) -> Void)?
-    var onStrokeColorChanged: ((UInt32) -> Void)?
+    var onAnnotationColorChanged: ((UInt32) -> Void)?
+    var onTextSizeChanged: ((UInt16) -> Void)?
     private var outputTask: Task<Void, Never>?
-    private var widthWheelTask: Task<Void, Never>?
+    private var sizeWheelTask: Task<Void, Never>?
     private var wheelRemainder = 0.0
     private weak var textInput: CaptureTextView?
 
     var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
     var flags: Int { annotations?.flags ?? 0 }
     var strokeWidth: Int { annotations?.width ?? 3 }
-    var strokeColor: UInt32 { annotations?.rgb ?? 0xFF3B40 }
+    var annotationColor: UInt32 { annotations?.rgb ?? preferences.color }
+    var textSize: Int { annotations?.textSize ?? Int(preferences.textSize) }
+    var draftFontSize: CGFloat { layout.sy > 0 ? CGFloat(textSize) / layout.sy : 0 }
     var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
+    var hasTextTool: Bool { flags & KIKI_TEXT_ACTIVE != 0 }
+    var hasSizeParameter: Bool { hasStrokeTool || hasTextTool }
 
     init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32,
          preferences: ScreenshotPreferences = ScreenshotPreferences()) {
@@ -142,7 +147,7 @@ final class CaptureEditorModel: ObservableObject {
         }
         do {
             if phase == KIKI_DRAG_BEGIN {
-                finishWidthAdjustment()
+                finishSizeAdjustment()
                 outputMessage = nil
                 windowPreview = nil
             }
@@ -195,6 +200,7 @@ final class CaptureEditorModel: ObservableObject {
     func connectTextInput(_ view: CaptureTextView, draftID: UUID) {
         guard textDraft?.id == draftID else { return }
         textInput = view
+        view.setAnnotationStyle(size: draftFontSize, rgb: annotationColor)
         focusTextInput()
     }
 
@@ -230,6 +236,7 @@ final class CaptureEditorModel: ObservableObject {
     private func refresh() throws {
         selection = try engine.selection(session: session)
         annotations = try engine.annotations(session: session)
+        textInput?.setAnnotationStyle(size: draftFontSize, rgb: annotationColor)
     }
 
     func setStrokeWidth(_ width: Int) {
@@ -244,28 +251,44 @@ final class CaptureEditorModel: ObservableObject {
         }
     }
 
-    func finishWidthAdjustment() {
-        widthWheelTask?.cancel()
-        widthWheelTask = nil
+    func setTextSize(_ size: Int) {
+        guard !busy, hasTextTool, (8...256).contains(size), size != textSize else { return }
+        do {
+            try engine.setTextSize(session: session, size: UInt16(size))
+            onTextSizeChanged?(UInt16(size))
+            try refresh()
+        } catch {
+            outputMessage = "字号调整失败，请重试。"
+        }
+    }
+
+    func finishSizeAdjustment() {
+        sizeWheelTask?.cancel()
+        sizeWheelTask = nil
         wheelRemainder = 0
         try? engine.strokeWidth(session: session, width: 0)
     }
 
-    func setStrokeColor(_ rgb: UInt32) {
-        guard !busy, hasStrokeTool else { return }
-        finishWidthAdjustment()
+    func returnToDraftAfterClick() {
+        if NSApp?.currentEvent?.type == .leftMouseUp { focusTextInput() }
+    }
+
+    func setAnnotationColor(_ rgb: UInt32) {
+        guard !busy, hasSizeParameter else { return }
+        finishSizeAdjustment()
         do {
-            try engine.strokeColor(session: session, rgb: rgb)
-            onStrokeColorChanged?(rgb)
+            try engine.annotationColor(session: session, rgb: rgb)
+            onAnnotationColorChanged?(rgb)
             try refresh()
+            returnToDraftAfterClick()
         } catch {
             outputMessage = "颜色调整失败，请重试。"
         }
     }
 
-    func scrollWidth(_ event: NSEvent, point: CGPoint) {
-        let editing = flags & KIKI_ANNOTATION_DRAG != 0
-        guard !busy, hasStrokeTool, event.momentumPhase.isEmpty,
+    func scrollSize(_ event: NSEvent, point: CGPoint) {
+        let editing = hasStrokeTool && flags & KIKI_ANNOTATION_DRAG != 0
+        guard !busy, hasSizeParameter, event.momentumPhase.isEmpty,
               editing || (flags & KIKI_DRAG_ACTIVE == 0 && selection?.contains(point) == true) else { return }
         let delta = event.scrollingDeltaY
         guard delta.isFinite, delta != 0 else { return }
@@ -276,12 +299,13 @@ final class CaptureEditorModel: ObservableObject {
         }
         let step = Int(wheelRemainder)
         wheelRemainder -= Double(step)
-        setStrokeWidth(max(1, min(64, strokeWidth + step)))
-        widthWheelTask?.cancel()
-        widthWheelTask = Task { @MainActor [weak self] in
+        if hasTextTool { setTextSize(max(8, min(256, textSize + step))) }
+        else { setStrokeWidth(max(1, min(64, strokeWidth + step))) }
+        sizeWheelTask?.cancel()
+        sizeWheelTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .milliseconds(240)) }
             catch { return }
-            self?.finishWidthAdjustment()
+            self?.finishSizeAdjustment()
         }
     }
 
@@ -298,7 +322,7 @@ final class CaptureEditorModel: ObservableObject {
             return
         }
         guard finishTextEditing() else { return }
-        finishWidthAdjustment()
+        finishSizeAdjustment()
         let command: Int
         switch action {
         case .rectangle: command = KIKI_RECTANGLE
@@ -326,7 +350,7 @@ final class CaptureEditorModel: ObservableObject {
 
     func invalidate() {
         outputTask?.cancel()
-        widthWheelTask?.cancel()
+        sizeWheelTask?.cancel()
     }
 
     private func startOutput(_ action: CaptureAction) {
@@ -340,7 +364,7 @@ final class CaptureEditorModel: ObservableObject {
         } else {
             draftText = nil
         }
-        finishWidthAdjustment()
+        finishSizeAdjustment()
         busy = true
         outputMessage = nil
         outputTask = Task { @MainActor in
@@ -432,7 +456,7 @@ struct CaptureEditor: View {
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
                 onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) },
-                onScroll: { event, point in model.scrollWidth(event, point: desktopPoint(point)) }
+                onScroll: { event, point in model.scrollSize(event, point: desktopPoint(point)) }
             )
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
@@ -455,7 +479,7 @@ struct CaptureEditor: View {
                 if model.flags & KIKI_DRAG_ACTIVE == 0 {
                     VStack(spacing: 5) {
                         toolbarView
-                        if model.hasStrokeTool { strokeParameters }
+                        if model.hasSizeParameter { annotationParameters }
                     }
                     .frame(width: toolbar.width, height: toolbar.height)
                     .position(x: toolbar.midX, y: toolbar.midY)
@@ -481,13 +505,15 @@ struct CaptureEditor: View {
     }
 
     private func textEditor(_ draft: CaptureTextDraft) -> some View {
-        let width = min(safeArea.width, max(draft.width + 12, 152))
-        let height = min(max(45, draft.height + 14), min(180, max(45, safeArea.height - 24)))
+        let wrapWidth = max(draft.width, 2 * CGFloat(model.textSize) / model.layout.sx)
+        let width = min(safeArea.width, max(wrapWidth + 12, 152))
+        let contentHeight = draft.height * model.draftFontSize / draft.fontSize
+        let height = min(max(45, contentHeight + 14), min(180, max(45, safeArea.height - 24)))
         let origin = CGPoint(x: draft.origin.x - frame.bounds.minX - 6,
                              y: draft.origin.y - frame.bounds.minY - 6)
         let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
         let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
-        return InlineCaptureText(draft: draft, editable: !model.busy,
+        return InlineCaptureText(draft: draft, wrapWidth: wrapWidth, editable: !model.busy,
                                  onFinish: {
                                      if model.textDraft?.id == draft.id { model.finishTextEditing() }
                                  },
@@ -531,28 +557,37 @@ struct CaptureEditor: View {
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
-    private var strokeParameters: some View {
-        HStack(spacing: 7) {
-            AnnotationPalette(selection: model.strokeColor, onSelect: model.setStrokeColor)
+    private var annotationParameters: some View {
+        let isText = model.hasTextTool
+        let label = isText ? "字号" : "线宽"
+        let size = isText ? model.textSize : model.strokeWidth
+        let binding = Binding(get: { Double(isText ? model.textSize : model.strokeWidth) }, set: {
+            let value = Int($0.rounded())
+            if isText { model.setTextSize(value) } else { model.setStrokeWidth(value) }
+        })
+        return HStack(spacing: 7) {
+            AnnotationPalette(selection: model.annotationColor, onSelect: model.setAnnotationColor)
             Divider().frame(height: 15)
-            Text("线宽")
+            Text(label)
                 .font(.caption)
                 .accessibilityHidden(true)
-            // Round the binding to preserve integer widths with a tick-free track.
+            // Round the binding to preserve integer sizes with a tick-free track.
             Slider(
-                value: Binding(get: { Double(model.strokeWidth) },
-                               set: { model.setStrokeWidth(Int($0.rounded())) }),
-                in: 1...64,
-                onEditingChanged: { _ in model.finishWidthAdjustment() }
+                value: binding,
+                in: isText ? 8...256 : 1...64,
+                onEditingChanged: { active in
+                    model.finishSizeAdjustment()
+                    if !active { model.returnToDraftAfterClick() }
+                }
             )
             .controlSize(.small)
             .tint(accent)
-            .accessibilityLabel("线宽")
-            .accessibilityValue("\(model.strokeWidth) 像素")
-            .help("线宽。也可在选区内滚动调整。")
-            Text("\(model.strokeWidth) px")
+            .accessibilityLabel(label)
+            .accessibilityValue("\(size) 像素")
+            .help("\(label)。也可在选区内滚动调整。")
+            Text("\(size) px")
                 .font(.caption.monospacedDigit())
-                .frame(width: 36, alignment: .trailing)
+                .frame(width: isText ? 42 : 36, alignment: .trailing)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 9)
@@ -567,8 +602,8 @@ struct CaptureEditor: View {
         let count = model.toolbarActions.count
         let dividers = model.toolbarActions.first == .undo ? 2 : 3
         let controlsWidth = CGFloat(count * 35 + (count - 1) * 2 + dividers * 7 + 14)
-        let width = min(safeArea.width, model.hasStrokeTool ? 372 : controlsWidth)
-        let height: CGFloat = model.hasStrokeTool ? 76 : 42
+        let width = min(safeArea.width, model.hasSizeParameter ? 372 : controlsWidth)
+        let height: CGFloat = model.hasSizeParameter ? 76 : 42
         let gap: CGFloat = 10
         let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
         let below = rect.maxY + gap

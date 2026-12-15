@@ -47,6 +47,8 @@ pub(crate) struct TextLayout {
 
 impl TextLayout {
     pub(crate) fn new(content: &str, size: f64, wrap_width: f64) -> Result<Self, Status> {
+        // Keep wide glyphs drawable when a narrow text box is enlarged after creation.
+        let wrap_width = wrap_width.max(size * 2.0);
         // Give the final blank line an invisible glyph so Core Text includes its line height.
         let content = if content.is_empty() || content.ends_with('\n') {
             Cow::Owned(format!("{content}\u{200b}"))

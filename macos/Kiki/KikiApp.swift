@@ -221,8 +221,11 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.onStrokeWidthChanged = { [weak self] tool, width in
             self?.preferences.update { $0.screenshot[width: tool] = width }
         }
-        model.onStrokeColorChanged = { [weak self] rgb in
+        model.onAnnotationColorChanged = { [weak self] rgb in
             self?.preferences.update { $0.screenshot.color = rgb }
+        }
+        model.onTextSizeChanged = { [weak self] size in
+            self?.preferences.update { $0.screenshot.textSize = size }
         }
         editor = model
         NSApp.activate()

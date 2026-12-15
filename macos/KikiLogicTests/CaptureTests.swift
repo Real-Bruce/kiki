@@ -343,12 +343,12 @@ struct CaptureTests {
         try engine.edit(session: session, action: KIKI_RECTANGLE)
         try drag(engine, session, from: CGPoint(x: -75, y: 20), to: CGPoint(x: 85, y: 80))
         try engine.edit(session: session, action: KIKI_PEN)
-        try engine.strokeColor(session: session, rgb: 0x007AFF)
+        try engine.annotationColor(session: session, rgb: 0x007AFF)
         try engine.strokeWidth(session: session, width: 9)
         try drag(engine, session, from: CGPoint(x: -60, y: 20), to: CGPoint(x: 65, y: 20))
         try engine.edit(session: session, action: KIKI_PEN)
         try engine.edit(session: session, action: KIKI_PEN)
-        try engine.strokeColor(session: session, rgb: 0x34C759)
+        try engine.annotationColor(session: session, rgb: 0x34C759)
         let dot = CGPoint(x: 60, y: 60)
         try drag(engine, session, from: dot, to: dot)
         let annotations = try engine.annotations(session: session)
@@ -461,6 +461,97 @@ struct CaptureTests {
         for (a, b) in zip(moved, reedited) {
             #expect(abs(a.x - b.x - 14) < 0.02 && abs(a.y - b.y - 18) < 0.02)
         }
+    }
+
+    @Test func selectedTextSizeAndColorPreserveRotationAndUndoSeparately() throws {
+        let (model, _) = try liveTextEditor("Aa中")
+        let engine = model.engine
+        let session = model.session
+        try engine.commitText(session: session, content: "Aa中")
+        let original = try engine.annotations(session: session)
+        let frame = try vertices(original, index: 0)
+        try #require(frame.count == 6)
+        let center = midpoint(frame[0], frame[2])
+        let turn = CGPoint(x: center.x - (frame[5].y - center.y), y: center.y + (frame[5].x - center.x))
+        try drag(engine, session, from: desktopPoint(frame[5], original.layout), to: desktopPoint(turn, original.layout))
+        let rotated = try vertices(engine.annotations(session: session), index: 0)
+
+        #expect(throws: EngineFailure.invalid) { try engine.setTextSize(session: session, size: 257) }
+        try engine.setTextSize(session: session, size: 40)
+        try engine.setTextSize(session: session, size: 52)
+        try engine.strokeWidth(session: session, width: 0)
+        try engine.annotationColor(session: session, rgb: 0xAF52DE)
+        let styled = try engine.annotations(session: session)
+        let resized = try vertices(styled, index: 0)
+        #expect(styled.textSize == 52 && styled.rgb == 0xAF52DE && styled.items.first?.rgb == 0xAF52DE)
+        #expect(abs(resized[1].x - resized[0].x) < 1)
+        let resizedCenter = midpoint(resized[0], resized[2])
+        #expect(abs(resizedCenter.x - center.x) < 0.02 && abs(resizedCenter.y - center.y) < 0.02)
+        #expect(abs(resized[1].y - resized[0].y) > abs(rotated[1].y - rotated[0].y))
+
+        try engine.edit(session: session, action: KIKI_UNDO)
+        let uncolored = try engine.annotations(session: session)
+        #expect(uncolored.items.first?.rgb == original.items.first?.rgb)
+        #expect(try vertices(uncolored, index: 0) == resized)
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try vertices(engine.annotations(session: session), index: 0) == rotated)
+
+        let inside = desktopPoint(center, original.layout)
+        try drag(engine, session, from: inside, to: inside)
+        #expect(try engine.textDraft(session: session)?.fontSize == 12)
+        #expect(engine.cancelGesture(session: session))
+        let fresh = CGPoint(x: 70, y: 25)
+        try drag(engine, session, from: fresh, to: fresh)
+        let draft = try engine.textDraft(session: session)
+        #expect(draft?.fontSize == 26 && draft?.rgb == 0xAF52DE)
+    }
+
+    @Test func liveTextStylePreservesInputAndAppearsInDirectExport() throws {
+        let (model, input) = try liveTextEditor("测试 ABC")
+        let draftID = try #require(model.textDraft?.id)
+        let range = NSRange(location: 1, length: 2)
+        input.setSelectedRange(range)
+        var savedSize: UInt16?
+        var savedColor: UInt32?
+        model.onTextSizeChanged = { savedSize = $0 }
+        model.onAnnotationColorChanged = { savedColor = $0 }
+        #expect(model.hasTextTool && model.hasSizeParameter && model.textSize == 24)
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("预览与成图.png")
+        func exportedInk(matching color: (UInt8, UInt8, UInt8, UInt8) -> Bool) throws -> Int {
+            try model.engine.export(session: model.session, draftText: input.string).encode().save(to: file.path)
+            let image = try decode(Data(contentsOf: file))
+            return try pixelCount(image, CGRect(x: 88, y: 55, width: 265, height: 92), where: color)
+        }
+        let redPixels = try exportedInk { r, g, b, a in r > 230 && g < 90 && b < 100 && a == 255 }
+        #expect(redPixels > 50)
+        model.setTextSize(50)
+        model.setAnnotationColor(0xAF52DE)
+        #expect(savedSize == 50 && savedColor == 0xAF52DE)
+        #expect(model.textDraft?.id == draftID && input.string == "测试 ABC" && input.selectedRange() == range)
+        #expect((input.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == 25)
+        #expect((input.typingAttributes[.font] as? NSFont)?.pointSize == 25)
+        let purplePixels = try exportedInk { r, g, b, a in (160...186).contains(r) && g < 100 && b > 205 && a == 255 }
+        #expect(purplePixels > redPixels * 2)
+        #expect(model.annotations?.items.isEmpty == true)
+    }
+
+    @Test func adjustingTextStyleWaitsForTheMarkedRange() throws {
+        let (model, input) = try liveTextEditor("中文")
+        let end = NSRange(location: input.string.utf16.count, length: 0)
+        input.setMarkedText("ce", selectedRange: NSRange(location: 2, length: 0), replacementRange: end)
+        try #require(input.hasMarkedText())
+        let markedRange = input.markedRange()
+        model.setTextSize(44)
+        model.setAnnotationColor(0x007AFF)
+        #expect(input.markedRange() == markedRange && input.resolvedText == nil)
+        input.insertText("测", replacementRange: markedRange)
+        #expect(input.resolvedText == "中文测")
+        #expect((input.textStorage?.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)?.pointSize == 22)
+        #expect(input.insertionPointColor == NSColor(srgbRed: 0, green: 122.0 / 255, blue: 1, alpha: 1))
     }
 
     @Test func textLimitCountsSurrogatePairsAndWindowsLineBreaksWithoutLosingDraft() throws {

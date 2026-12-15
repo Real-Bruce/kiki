@@ -79,6 +79,7 @@ typedef struct KikiAnnotationsView {
     size_t count, vertex_count;
     KikiRenderLayout layout;
     uint32_t flags, rgb;
+    uint16_t text_size;
     uint8_t width;
 } KikiAnnotationsView;
 
@@ -135,9 +136,10 @@ KikiStatus kiki_engine_hover(KikiEngine *engine, uint64_t session, double x, dou
     KikiSelection *target);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
 KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action, uint32_t display_id);
-// Widths are in output pixels. Zero ends the current width adjustment for undo purposes.
+// Sizes are in output pixels. Zero width ends the current size adjustment for undo purposes.
 KikiStatus kiki_engine_stroke_width(KikiEngine *engine, uint64_t session, uint8_t width);
-KikiStatus kiki_engine_stroke_color(KikiEngine *engine, uint64_t session, uint32_t rgb);
+KikiStatus kiki_engine_text_size(KikiEngine *engine, uint64_t session, uint16_t size);
+KikiStatus kiki_engine_annotation_color(KikiEngine *engine, uint64_t session, uint32_t rgb);
 // View pointers are valid until the returned immutable snapshot is released.
 KikiStatus kiki_engine_annotations(KikiEngine *engine, uint64_t session,
     const KikiAnnotations **snapshot, KikiAnnotationsView *view);

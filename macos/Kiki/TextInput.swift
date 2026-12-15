@@ -34,6 +34,7 @@ enum TextAnnotationKey: Equatable {
 
 struct InlineCaptureText: NSViewRepresentable {
     let draft: CaptureTextDraft
+    let wrapWidth: CGFloat
     let editable: Bool
     let onFinish: () -> Void
     let onCancel: () -> Void
@@ -46,7 +47,7 @@ struct InlineCaptureText: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
 
-        let input = CaptureTextView(frame: NSRect(x: 0, y: 0, width: draft.width + 12, height: draft.height + 12))
+        let input = CaptureTextView(frame: NSRect(x: 0, y: 0, width: wrapWidth + 12, height: draft.height + 12))
         input.isRichText = false
         input.importsGraphics = false
         input.drawsBackground = false
@@ -59,14 +60,8 @@ struct InlineCaptureText: NSViewRepresentable {
         input.textContainer?.lineFragmentPadding = 0
         input.textContainer?.widthTracksTextView = false
         input.textContainer?.heightTracksTextView = false
-        input.textContainer?.containerSize = NSSize(width: draft.width, height: CGFloat.greatestFiniteMagnitude)
         input.string = draft.content
-        input.font = NSFont.systemFont(ofSize: draft.fontSize)
-        let color = NSColor(srgbRed: Double((draft.rgb >> 16) & 255) / 255,
-                            green: Double((draft.rgb >> 8) & 255) / 255,
-                            blue: Double(draft.rgb & 255) / 255, alpha: 1)
-        input.textColor = color
-        input.insertionPointColor = color
+        input.setAnnotationStyle(size: draft.fontSize, rgb: draft.rgb)
         input.setSelectedRange(NSRange(location: draft.content.utf16.count, length: 0))
         input.setAccessibilityLabel("标注文字")
         input.onReady = onReady
@@ -79,6 +74,9 @@ struct InlineCaptureText: NSViewRepresentable {
         guard let input = scroll.documentView as? CaptureTextView else { return }
         // Keep AppKit's text storage, selection, and marked range intact during SwiftUI updates.
         if input.isEditable != editable { input.isEditable = editable }
+        if let container = input.textContainer, container.containerSize.width != wrapWidth {
+            container.containerSize = NSSize(width: wrapWidth, height: CGFloat.greatestFiniteMagnitude)
+        }
         input.onFinish = onFinish
         input.onCancel = onCancel
         input.onReady = onReady
@@ -90,9 +88,48 @@ final class CaptureTextView: NSTextView {
     var onCancel: (() -> Void)?
     var onReady: ((CaptureTextView) -> Void)?
     private let draftUndo = UndoManager()
+    private var annotationFont: NSFont?
+    private var annotationColor: NSColor?
+    private var stylePending = false
 
     override var undoManager: UndoManager? { draftUndo }
     var resolvedText: String? { hasMarkedText() ? nil : string }
+
+    func setAnnotationStyle(size: CGFloat, rgb: UInt32) {
+        guard size > 0 else { return }
+        let font = NSFont.systemFont(ofSize: size)
+        let color = NSColor(srgbRed: Double((rgb >> 16) & 255) / 255,
+                            green: Double((rgb >> 8) & 255) / 255,
+                            blue: Double(rgb & 255) / 255, alpha: 1)
+        guard annotationFont != font || annotationColor != color else { return }
+        annotationFont = font
+        annotationColor = color
+        stylePending = true
+        applyAnnotationStyle()
+    }
+
+    private func applyAnnotationStyle() {
+        // A candidate may carry IME attributes until it is committed.
+        guard !hasMarkedText(), let font = annotationFont, let color = annotationColor else { return }
+        stylePending = false
+        if let storage = textStorage, storage.length > 0 {
+            storage.addAttributes([.font: font, .foregroundColor: color],
+                                  range: NSRange(location: 0, length: storage.length))
+        }
+        typingAttributes[.font] = font
+        typingAttributes[.foregroundColor] = color
+        insertionPointColor = color
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        if stylePending { applyAnnotationStyle() }
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        if stylePending || draftUndo.isUndoing || draftUndo.isRedoing { applyAnnotationStyle() }
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
