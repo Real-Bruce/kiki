@@ -12,6 +12,7 @@
 
 - 在原实现上加入离屏回归，拖绘、移动和缩放时的三处采样均复现黑块。修复后这三处在精确预览返回前已显示从底图取样的像素块，移动前的位置恢复原始像素。
 - Command Line Tools 与 Xcode 的 Swift 无宿主测试各通过 52 项，包含原有的精确预览、重叠、跨屏透明缝隙和 PNG 像素用例。Rust 默认与全特性各通过 64 项，格式和严格 Clippy 通过。
-- Release 架构、系统依赖、调试夹具隔离及 Mac 包的 Windows 目标类型检查通过。真实鼠标和触控板操作待 [U4-1](README.md#u4) 复测。
+- Release 架构、系统依赖、调试夹具隔离及 Mac 包的 Windows 目标类型检查通过。
+- 2026-12-15，用户确认 [U4-1](README.md#u4) 的拖动黑块问题已修复。其他操作和显示环境未另列。
 
 日志为 `artifacts/macos/M4.1-drag-reproduction-xcode.log`、`artifacts/macos/M4.1-drag-fix-xcode.log` 和 `artifacts/macos/M4.1-8cf1eb6-20-dev.log`。
