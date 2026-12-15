@@ -423,13 +423,20 @@ struct CaptureEditor: View {
                 }
             }
             Divider().frame(height: 15)
-            Slider(value: Binding(get: { Double(model.strokeWidth) }, set: { model.setStrokeWidth(Int($0)) }),
-                   in: 1...64, step: 1, onEditingChanged: { _ in model.finishWidthAdjustment() }) {
-                Text("线宽")
-            }
+            Text("线宽")
+                .font(.caption)
+                .accessibilityHidden(true)
+            // Round the binding to preserve integer widths with a tick-free track.
+            Slider(
+                value: Binding(get: { Double(model.strokeWidth) },
+                               set: { model.setStrokeWidth(Int($0.rounded())) }),
+                in: 1...64,
+                onEditingChanged: { _ in model.finishWidthAdjustment() }
+            )
             .controlSize(.small)
             .tint(accent)
-            .font(.caption)
+            .accessibilityLabel("线宽")
+            .accessibilityValue("\(model.strokeWidth) 像素")
             .help("线宽。也可在选区内滚动调整。")
             Text("\(model.strokeWidth) px")
                 .font(.caption.monospacedDigit())
