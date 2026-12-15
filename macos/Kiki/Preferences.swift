@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 enum SettingsPane: String, CaseIterable, Codable, Sendable {
-    case general, shortcuts, capture, appearance, about
+    case general, shortcuts, capture, pinned, appearance, about
 }
 
 enum KikiAppearance: String, CaseIterable, Codable, Sendable {
@@ -118,7 +118,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
 }
 
 struct KikiPreferences: Codable, Equatable, Sendable {
-    static let currentVersion = 1
+    static let currentVersion = 2
     var version = Self.currentVersion
     var screenshot = ScreenshotPreferences()
     var appearance = KikiAppearance.system
@@ -169,8 +169,10 @@ actor PreferencesFile: PreferencesStorage {
         struct Version: Decodable { let version: Int }
         guard let header = try? decoder.decode(Version.self, from: contents) else { return .damaged }
         if header.version > KikiPreferences.currentVersion { return .future(header.version) }
-        guard let preferences = try? decoder.decode(KikiPreferences.self, from: contents),
-              preferences.valid else { return .damaged }
+        guard header.version == 1 || header.version == KikiPreferences.currentVersion,
+              var preferences = try? decoder.decode(KikiPreferences.self, from: contents) else { return .damaged }
+        preferences.version = KikiPreferences.currentVersion
+        guard preferences.valid else { return .damaged }
         return .loaded(preferences)
     }
 

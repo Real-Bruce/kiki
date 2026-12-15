@@ -53,13 +53,14 @@ final class PinnedImages: ObservableObject {
     @Published private var windows: [UUID: PinnedImagePanel] = [:]
     var isEmpty: Bool { windows.isEmpty }
 
-    func show(_ image: CGImage, centeredAt center: CGPoint, on screen: NSScreen,
+    func show(_ image: CGImage, centeredAt center: CGPoint, on screen: NSScreen, outputTasks: OutputTasks,
               chooseDestination: @escaping (NSWindow) async -> ScreenshotSaveDestination?,
               onSaved: @escaping (URL) -> Void) throws {
         let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
         guard image.width > 0, image.height > 0, !visible.isEmpty else { throw EngineFailure.failed }
         let id = UUID()
-        let panel = PinnedImagePanel(image: image, center: center, backingScale: screen.backingScaleFactor, visible: visible,
+        let panel = PinnedImagePanel(image: image, center: center, backingScale: screen.backingScaleFactor,
+                                     visible: visible, outputTasks: outputTasks,
                                      chooseDestination: chooseDestination, onSaved: onSaved)
         panel.onClosed = { [weak self] in self?.windows.removeValue(forKey: id) }
         windows[id] = panel
@@ -115,11 +116,12 @@ final class PinnedImagePanel: NSPanel, NSWindowDelegate {
     private let content: PinnedImageContent
     private let chooseDestination: (NSWindow) async -> ScreenshotSaveDestination?
     private let onSaved: (URL) -> Void
+    private let outputTasks: OutputTasks
     private var outputTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     var onClosed: (() -> Void)?
 
-    init(image: CGImage, center: CGPoint, backingScale: CGFloat, visible: CGRect,
+    init(image: CGImage, center: CGPoint, backingScale: CGFloat, visible: CGRect, outputTasks: OutputTasks,
          chooseDestination: @escaping (NSWindow) async -> ScreenshotSaveDestination?, onSaved: @escaping (URL) -> Void) {
         let pixels = CGSize(width: image.width, height: image.height)
         let layout = PinnedImageLayout(pixels: pixels, backingScale: backingScale, visible: visible.size)
@@ -127,6 +129,7 @@ final class PinnedImagePanel: NSPanel, NSWindowDelegate {
         content = PinnedImageContent(image: image, layout: layout)
         self.chooseDestination = chooseDestination
         self.onSaved = onSaved
+        self.outputTasks = outputTasks
         // The screen-taking convenience initializer redispatches to the subclass's window initializer.
         super.init(contentRect: initialFrame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -249,10 +252,11 @@ final class PinnedImagePanel: NSPanel, NSWindowDelegate {
         guard outputTask == nil else { return }
         content.busy = true
         showNotice(nil)
-        outputTask = Task { @MainActor [weak self] in
+        outputTask = outputTasks.start { [weak self] in
             guard let self else { return }
             defer { outputTask = nil; content.busy = false }
             do {
+                try Task.checkCancellation()
                 let destination: ScreenshotSaveDestination?
                 if action == .save {
                     guard let selected = await chooseDestination(self) else { return }

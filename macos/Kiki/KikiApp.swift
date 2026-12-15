@@ -1,4 +1,6 @@
 import AppKit
+import Carbon
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -42,18 +44,24 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     let state = CaptureState(engine: try? RustEngineClient())
     let preferences = PreferencesStore()
     let pins = PinnedImages()
+    private let loginItem = LoginItemSettings(service: SMAppService.mainApp)
+    private let outputTasks = OutputTasks()
     private var settingsWindow: NSWindow?
     private var captureWindows: [UInt32: FreezeWindow] = [:]
     private var editor: CaptureEditorModel?
     private var isOutputRunning = false
     private var captureTask: Task<Void, Never>?
     private var previousApp: NSRunningApplication?
+    private var isTerminating = false
 
     static let handleHotkey: @convention(c) () -> Void = {
         Task { @MainActor in KikiDelegate.active?.startCapture() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        let isLoginLaunch = launchEvent?.eventID == kAEOpenApplication
+            && launchEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         Self.active = self
         state.prepare(handler: Self.handleHotkey)
         preferences.appearanceChanged = { appearance in
@@ -73,7 +81,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                               name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(invalidateCapture),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        showSettings()
+        if !isLoginLaunch { showSettings() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -85,9 +93,17 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         editor?.moveSelection = false
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if settingsWindow?.isVisible == true { loginItem.refresh() }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard preferences.needsFlush else { return .terminateNow }
+        guard !isTerminating else { return .terminateLater }
+        beginShutdown()
         Task { @MainActor in
+            await captureTask?.value
+            await outputTasks.cancelAndDrain()
+            await preferences.load()
             await preferences.flush()
             sender.reply(toApplicationShouldTerminate: true)
         }
@@ -95,24 +111,38 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        beginShutdown()
+    }
+
+    private func beginShutdown() {
+        guard !isTerminating else { return }
+        isTerminating = true
         Self.active = nil
         dismissCapture(restoreFocus: false)
         pins.closeAll()
+        settingsWindow?.close()
+        settingsWindow = nil
         state.shutDown()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
     }
 
     func showSettings(refreshPermission: Bool = true) {
+        guard !isTerminating else { return }
         if refreshPermission { state.refreshPermission() }
+        loginItem.refresh()
         if settingsWindow == nil {
             let availableHeight = NSScreen.main?.visibleFrame.height ?? 710
-            let settings = KikiSettings(state: state, preferences: preferences, onStartCapture: { [weak self] in
-                self?.settingsWindow?.orderOut(nil)
-                self?.startCapture()
-            }, onShortcut: { [weak self] shortcut in
-                self?.state.changeShortcut(shortcut, handler: Self.handleHotkey)
-            })
+            let settings = KikiSettings(
+                state: state, preferences: preferences, loginItem: loginItem, pins: pins,
+                onStartCapture: { [weak self] in
+                    self?.settingsWindow?.orderOut(nil)
+                    self?.startCapture()
+                },
+                onShortcut: { [weak self] shortcut in
+                    self?.state.changeShortcut(shortcut, handler: Self.handleHotkey)
+                }
+            )
             let height = min(662, max(320, availableHeight - 48))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 554, height: height),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -129,7 +159,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     }
 
     func startCapture() {
-        guard captureTask == nil, captureWindows.isEmpty, !isOutputRunning else { return }
+        guard !isTerminating, captureTask == nil, captureWindows.isEmpty, !isOutputRunning else { return }
         let focused = NSWorkspace.shared.frontmostApplication
         previousApp = focused?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : focused
         captureTask = Task { @MainActor [weak self] in
@@ -175,7 +205,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         let screenshot = preferences.values.screenshot
         try client.applyCapturePreferences(session: session, screenshot)
         let model = CaptureEditorModel(engine: client, session: session, frames: frames,
-                                       initialDisplay: initialDisplay, preferences: screenshot)
+                                       initialDisplay: initialDisplay, preferences: screenshot, outputTasks: outputTasks)
 
         for frame in frames {
             guard let screen = screens.first(where: { $0.displayID == frame.displayID }),
@@ -232,7 +262,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             let placement = selection.intersection(source.bounds)
             guard !placement.isEmpty else { throw EngineFailure.invalid }
             let center = CGPoint(x: placement.midX, y: mainTop - placement.midY)
-            try pins.show(image, centeredAt: center, on: screen, chooseDestination: { [weak self] parent in
+            try pins.show(image, centeredAt: center, on: screen, outputTasks: outputTasks,
+                          chooseDestination: { [weak self] parent in
                 guard let self else { return nil }
                 return await chooseSaveDestination(for: parent, defaultFormat: preferences.values.screenshot.outputFormat)
             }, onSaved: { [weak self] directory in

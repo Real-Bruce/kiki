@@ -12,6 +12,35 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct CaptureTests {
+    @Test(.timeLimit(.minutes(1))) func shutdownCancelsOutputAndWaitsForBackgroundWork() async {
+        let output = OutputTasks()
+        let (started, signalStart) = AsyncStream<Void>.makeStream()
+        let (cancelled, signalCancellation) = AsyncStream<Void>.makeStream()
+        let (released, releaseWork) = AsyncStream<Void>.makeStream()
+        var finished = false
+
+        _ = output.start {
+            await withTaskCancellationHandler {
+                await Task.detached {
+                    signalStart.finish()
+                    for await _ in released {}
+                }.value
+                finished = true
+            } onCancel: {
+                signalCancellation.finish()
+            }
+        }
+        for await _ in started {}
+        let shutdown = Task {
+            await output.cancelAndDrain()
+            #expect(finished)
+        }
+        for await _ in cancelled {}
+        #expect(!finished)
+        releaseWork.finish()
+        await shutdown.value
+    }
+
     @Test func realABITransfersFrameAndKeepsItAfterEngineClose() throws {
         let engine = try RustEngineClient()
         let id = try engine.beginFixture(label: "截图🙂")
@@ -330,7 +359,7 @@ struct CaptureTests {
         var preferences = ScreenshotPreferences()
         preferences.setCornerRadius(256)
         let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
-                                       preferences: preferences)
+                                       preferences: preferences, outputTasks: OutputTasks())
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -80, y: 10))
         model.drag(KIKI_DRAG_END, point: CGPoint(x: 80, y: 89))
         #expect(model.layout.width == 320 && model.layout.height == 158)
@@ -888,7 +917,7 @@ struct CaptureTests {
         var didClose = false
         model.onPin = { image in
             panel = PinnedImagePanel(image: image, center: CGPoint(x: 240, y: 180), backingScale: 2,
-                                     visible: CGRect(x: 0, y: 0, width: 640, height: 480),
+                                     visible: CGRect(x: 0, y: 0, width: 640, height: 480), outputTasks: OutputTasks(),
                                      chooseDestination: { _ in nil }, onSaved: { _ in })
         }
         model.perform(.pin)
@@ -995,7 +1024,7 @@ struct CaptureTests {
         let captured = try engine.takeDesktop(session: session)
         let frames = try #require(captured)
         let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
-                                       preferences: preferences)
+                                       preferences: preferences, outputTasks: OutputTasks())
         model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
         model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
         model.perform(.text)

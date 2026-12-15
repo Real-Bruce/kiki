@@ -1,10 +1,13 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
 
 struct KikiSettings: View {
     @ObservedObject var state: CaptureState
     @ObservedObject var preferences: PreferencesStore
+    @ObservedObject var loginItem: LoginItemSettings
+    @ObservedObject var pins: PinnedImages
     let onStartCapture: () -> Void
     let onShortcut: (CaptureShortcut) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -22,6 +25,7 @@ struct KikiSettings: View {
                 case .general: general
                 case .shortcuts: shortcuts
                 case .capture: capture.disabled(!preferences.canEdit)
+                case .pinned: pinned
                 case .appearance: appearance
                 case .about: about
                 }
@@ -47,7 +51,7 @@ struct KikiSettings: View {
                         Text(item.title).font(.caption)
                     }
                     .foregroundStyle(pane == item ? accent : Color.secondary)
-                    .frame(width: 69, height: 48)
+                    .frame(maxWidth: 69, minHeight: 48)
                     .background(pane == item ? accent.opacity(0.14) : .clear,
                                 in: RoundedRectangle(cornerRadius: 9))
                     .contentShape(Rectangle())
@@ -57,6 +61,7 @@ struct KikiSettings: View {
             }
         }
         .padding(.vertical, 10)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .background(.bar)
     }
@@ -72,6 +77,26 @@ struct KikiSettings: View {
                 LabeledContent("全局快捷键", value: state.shortcut.displayName)
                 Button("开始截图", action: onStartCapture)
                     .buttonStyle(.borderedProminent)
+            }
+            Section("启动与后台") {
+                Toggle("登录时启动", isOn: Binding(
+                    get: { loginItem.status == .enabled },
+                    set: { loginItem.setEnabled($0) }
+                ))
+                .toggleStyle(.switch)
+                .disabled(loginItem.status == .requiresApproval)
+                LabeledContent("系统状态", value: loginItem.status.title)
+                if loginItem.status == .requiresApproval {
+                    Text("请在系统设置的「登录项」中允许 kiki。").foregroundStyle(.secondary)
+                    Button("取消登录启动请求") { loginItem.setEnabled(false) }
+                }
+                if let error = loginItem.errorMessage {
+                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                }
+                HStack {
+                    Button("打开系统登录项") { SMAppService.openSystemSettingsLoginItems() }
+                    Button("重新检查") { loginItem.refresh() }
+                }
             }
             Section("屏幕录制") {
                 LabeledContent("权限状态", value: state.permissionGranted ? "已允许" : "未允许")
@@ -270,6 +295,22 @@ struct KikiSettings: View {
         }
     }
 
+    private var pinned: some View {
+        Group {
+            Section("窗口操作") {
+                Text("截图时点击图钉或按 ⇧⌘P，将图片固定在其他窗口上方。")
+                LabeledContent("移动", value: "拖动贴图")
+                LabeledContent("缩放", value: "滚轮或触控板捏合")
+                LabeledContent("恢复原始比例", value: "⌘0")
+                LabeledContent("复制、保存或关闭", value: "悬停显示工具条")
+                Text("保存和复制使用原图尺寸。").foregroundStyle(.secondary)
+            }
+            Section {
+                Button("关闭全部贴图") { pins.closeAll() }.disabled(pins.isEmpty)
+            }
+        }
+    }
+
     private var about: some View {
         Group {
             Section("kiki") {
@@ -282,9 +323,10 @@ struct KikiSettings: View {
                 }
             }
             Section("使用帮助") {
-                Text("按 \(state.shortcut.displayName) 开始截图，单击选择窗口或拖动框选。")
-                Text("选择标注工具后在选区内标注。按回车复制，或按 ⌘S 保存截图。")
+                Text("点菜单栏猫爪或按 \(state.shortcut.displayName) 开始截图，单击选择窗口或拖动框选。")
+                Text("在选区内标注后，按回车复制并用 ⌘V 粘贴。按 ⌘S 保存，或按 ⇧⌘P 贴图。")
                 Button("查看编辑快捷键") { open(.shortcuts) }
+                Button("查看贴图操作") { open(.pinned) }
             }
         }
     }
@@ -354,6 +396,7 @@ private extension SettingsPane {
         case .general: return "通用"
         case .shortcuts: return "快捷键"
         case .capture: return "截图"
+        case .pinned: return "贴图"
         case .appearance: return "外观"
         case .about: return "关于"
         }
@@ -364,8 +407,21 @@ private extension SettingsPane {
         case .general: return "gearshape"
         case .shortcuts: return "keyboard"
         case .capture: return "viewfinder"
+        case .pinned: return "pin"
         case .appearance: return "circle.lefthalf.filled"
         case .about: return "info.circle"
+        }
+    }
+}
+
+private extension SMAppService.Status {
+    var title: String {
+        switch self {
+        case .notRegistered: return "已关闭"
+        case .enabled: return "已开启"
+        case .requiresApproval: return "待批准"
+        case .notFound: return "找不到登录项"
+        @unknown default: return "状态不可用"
         }
     }
 }

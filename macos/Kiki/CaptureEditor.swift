@@ -99,6 +99,27 @@ struct ScreenshotSaveDestination: Sendable {
 }
 
 @MainActor
+final class OutputTasks {
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    func start(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let id = UUID()
+        let task = Task { @MainActor in
+            defer { tasks.removeValue(forKey: id) }
+            await operation()
+        }
+        tasks[id] = task
+        return task
+    }
+
+    func cancelAndDrain() async {
+        let pending = Array(tasks.values)
+        for task in pending { task.cancel() }
+        for task in pending { await task.value }
+    }
+}
+
+@MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
@@ -124,6 +145,7 @@ final class CaptureEditorModel: ObservableObject {
     var onStrokeWidthChanged: ((DrawingTool, UInt8) -> Void)?
     var onAnnotationColorChanged: ((UInt32) -> Void)?
     var onTextSizeChanged: ((UInt16) -> Void)?
+    private let outputTasks: OutputTasks
     private var outputTask: Task<Void, Never>?
     private weak var textInput: CaptureTextView?
 
@@ -153,11 +175,12 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     init(engine: RustEngineClient, session: UInt64, frames: [CaptureFrame], initialDisplay: UInt32,
-         preferences: ScreenshotPreferences = ScreenshotPreferences()) {
+         preferences: ScreenshotPreferences = ScreenshotPreferences(), outputTasks: OutputTasks) {
         self.engine = engine
         self.session = session
         self.frames = frames
         self.preferences = preferences
+        self.outputTasks = outputTasks
         toolbarActions = CaptureAction.toolbar(for: preferences)
         controlDisplay = initialDisplay
     }
@@ -369,14 +392,15 @@ final class CaptureEditorModel: ObservableObject {
         finishSizeAdjustment()
         busy = true
         outputMessage = nil
-        outputTask = Task { @MainActor in
+        outputTask = outputTasks.start { [self] in
             var completed = false
             defer {
                 busy = false
                 outputTask = nil
-                if !completed, textDraft != nil { focusTextInput() }
+                if !Task.isCancelled, !completed, textDraft != nil { focusTextInput() }
             }
             do {
+                try Task.checkCancellation()
                 let destination: ScreenshotSaveDestination?
                 if action == .save {
                     guard let chosen = await chooseSaveDestination?() else { return }

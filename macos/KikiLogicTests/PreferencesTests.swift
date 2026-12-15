@@ -1,5 +1,6 @@
 import Foundation
 import KikiRust
+import ServiceManagement
 import Testing
 #if SWIFT_PACKAGE
 @testable import KikiLogic
@@ -19,7 +20,7 @@ struct PreferencesTests {
         let destination = directory.appending(path: "截图归档", directoryHint: .isDirectory).path
         store.update {
             $0.appearance = .dark
-            $0.lastPane = .capture
+            $0.lastPane = .pinned
             $0.saveDirectory = destination
             $0.screenshot.tools = 0
             $0.screenshot.showsHints = false
@@ -38,7 +39,7 @@ struct PreferencesTests {
         await reopened.flush()
         #expect(reopened.values.screenshot == ScreenshotPreferences())
         #expect(reopened.values.appearance == .dark)
-        #expect(reopened.values.lastPane == .capture)
+        #expect(reopened.values.lastPane == .pinned)
         #expect(reopened.values.saveDirectory == destination)
         let persisted = try await file.read()
         #expect(persisted == .loaded(reopened.values))
@@ -59,6 +60,8 @@ struct PreferencesTests {
         let store = PreferencesStore(storage: file)
         await store.load()
         #expect(store.status == .saved)
+        #expect(store.values.version == KikiPreferences.currentVersion)
+        #expect(try Data(contentsOf: path) == Data(legacy.utf8))
         #expect(store.values.screenshot.outputFormat == .png)
         #expect(store.values.screenshot.cornerRadius == 0)
         #expect(store.values.screenshot.rectangleWidth == 8)
@@ -90,6 +93,54 @@ struct PreferencesTests {
         #expect(ScreenshotFormat.png.fileName(for: "截图.JPEG") == "截图.png")
         #expect(ScreenshotFormat.jpeg.fileName(for: "截图.v2") == "截图.v2.jpeg")
         #expect(!ScreenshotFormat.jpeg.matchesFileExtension(of: URL(fileURLWithPath: "/tmp/截图.jpg")))
+    }
+
+    @Test func loginItemReadsApprovalAndExternalChangesWithoutRegisteringAtStartup() {
+        let service = FakeLoginItemService()
+        let loginItem = LoginItemSettings(service: service)
+        loginItem.refresh()
+        #expect(loginItem.status == .notRegistered)
+        #expect(service.registrationCount == 0)
+
+        loginItem.setEnabled(true)
+        #expect(loginItem.status == .requiresApproval)
+        #expect(loginItem.errorMessage == nil)
+        loginItem.setEnabled(true)
+        #expect(service.registrationCount == 1)
+
+        service.status = .enabled
+        loginItem.refresh()
+        #expect(loginItem.status == .enabled)
+        service.status = .requiresApproval
+        loginItem.refresh()
+        #expect(loginItem.status == .requiresApproval)
+        loginItem.setEnabled(false)
+        #expect(loginItem.status == .notRegistered)
+        #expect(service.unregistrationCount == 1)
+    }
+
+    @Test func loginItemFailuresKeepTheStatusReportedByTheSystem() {
+        let service = FakeLoginItemService()
+        let loginItem = LoginItemSettings(service: service)
+        service.status = .notFound
+        service.fail = true
+        loginItem.setEnabled(true)
+        #expect(loginItem.status == .notFound)
+        #expect(loginItem.errorMessage == "无法开启登录启动。")
+
+        service.fail = false
+        service.statusAfterRegistration = .notRegistered
+        loginItem.setEnabled(true)
+        #expect(loginItem.status == .notRegistered)
+        #expect(loginItem.errorMessage == "系统尚未确认更改，请重新检查。")
+
+        service.status = .enabled
+        loginItem.refresh()
+        #expect(loginItem.errorMessage == nil)
+        service.fail = true
+        loginItem.setEnabled(false)
+        #expect(loginItem.status == .enabled)
+        #expect(loginItem.errorMessage == "无法关闭登录启动。")
     }
 
     @Test func damagedPreferencesAreKeptAndFutureFilesAreNeverReplaced() async throws {
@@ -193,7 +244,7 @@ struct PreferencesTests {
         #expect(throws: EngineFailure.invalid) { try engine.edit(session: session, action: KIKI_TEXT) }
 
         let model = CaptureEditorModel(engine: engine, session: session, frames: frames, initialDisplay: 41,
-                                       preferences: preferences)
+                                       preferences: preferences, outputTasks: OutputTasks())
         model.onStrokeWidthChanged = { tool, width in store.setScreenshotSize(Int(width), for: tool) }
         model.onAnnotationColorChanged = { rgb in store.update { $0.screenshot.color = rgb } }
         #expect(model.toolbarActions == [.pen, .undo, .pin, .save, .copy, .cancel])
@@ -288,6 +339,27 @@ struct PreferencesTests {
 
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "kiki-设置-\(UUID().uuidString)", directoryHint: .isDirectory)
+    }
+}
+
+@MainActor
+private final class FakeLoginItemService: LoginItemService {
+    var status: SMAppService.Status = .notRegistered
+    var statusAfterRegistration: SMAppService.Status = .requiresApproval
+    var fail = false
+    private(set) var registrationCount = 0
+    private(set) var unregistrationCount = 0
+
+    func register() throws {
+        registrationCount += 1
+        if fail { throw CocoaError(.featureUnsupported) }
+        status = statusAfterRegistration
+    }
+
+    func unregister() throws {
+        unregistrationCount += 1
+        if fail { throw CocoaError(.featureUnsupported) }
+        status = .notRegistered
     }
 }
 
