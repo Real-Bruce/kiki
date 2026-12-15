@@ -222,6 +222,7 @@ struct KikiSettings: View {
             .pickerStyle(.segmented)
             .disabled(!preferences.canEdit)
             ToolbarPreview(preferences: preferences.values.screenshot)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel("当前主题的截图工具条预览")
         }
     }
