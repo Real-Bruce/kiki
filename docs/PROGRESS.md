@@ -6,7 +6,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-15
 
-**M2.3 用户亲测发现线宽滑杆下方出现多余刻度，已修正，待固定签名构建复验 [U2-3](validation/macos/README.md#u2)**。M2.2 已通过用户 U2-2 验收。下一项为 [M2.4 中文文字](MACOS_DEVELOPMENT_PLAN.md#m2)。
+**M2.3 修复了用户报告的线宽滑杆刻度，已交付固定签名版 `M2.3-33a9b13-6-dev`，等待 [U2-3 复验](validation/macos/README.md#u2)**。M2.2 已通过用户 U2-2 验收。下一项为 [M2.4 中文文字](MACOS_DEVELOPMENT_PLAN.md#m2)。
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
@@ -18,7 +18,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 | M1.2–M1.4 框选、箭头与输出 | 已实现 | Rust 57 项、Swift 6 项、Release 包检查通过 | 用户通过 | `0.2.0 (2)`，源码 `9e7d4ae`。当前屏框选与调整、箭头及撤销重做、剪贴板 PNG 和另存 PNG。[构建与验证](validation/macos/m1-9e7d4ae-2.md) |
 | M2.1 窗口和屏幕选取 | 已实现 | Rust 59 项、Swift 8 项、Release 包检查通过 | 用户通过 U2-1 | `0.3.0 (3)`，源码 `8f22d83`。[构建与验证](validation/macos/m2-1-8f22d83-3.md) |
 | M2.2 跨屏框选与成图 | 已实现 | Rust 62 项、Swift 10 项、Release 包检查通过 | 用户通过 U2-2 | `0.4.0 (4)`，源码 `57b6414`。[构建与验证](validation/macos/m2-2-57b6414-4.md) |
-| M2.3 矩形与画笔 | 线宽滑杆修复 | `0.5.0 (5)` 自动检查见历史记录 | 2026-12-15 用户报告滑杆下方多余刻度，待复验 U2-3 | `0.5.1 (6)` 待交付。上一版见[固定签名构建](validation/macos/signing.md) |
+| M2.3 矩形与画笔 | 线宽滑杆修复 | Rust 62 项、Swift 13 项、浅深离屏对照及固定签名检查通过 | 2026-12-15 用户报告滑杆下方多余刻度，待复验 U2-3 | `0.5.1 (6)`，源码 `33a9b13`。[修复与构建记录](validation/macos/m2-3-33a9b13-6-dev.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
