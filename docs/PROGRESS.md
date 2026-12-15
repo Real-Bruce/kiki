@@ -6,7 +6,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-15
 
-**M3.2 固定签名版 `0.10.0 (15)` 已构建，待用户复测。** 已接入 PNG/JPEG 另存、默认格式和圆角设置。下一项为 M3.3 悬浮贴图。 [构建与验证](validation/macos/m3-2-2cfffa1-15-dev.md) · [M3 开发计划](MACOS_DEVELOPMENT_PLAN.md#m3)
+**M3.2 固定签名版 `0.10.0 (15)` 已通过用户复测。** 已接入 PNG/JPEG 另存、默认格式和圆角设置。下一项为 M3.3 悬浮贴图。 [构建与验证](validation/macos/m3-2-2cfffa1-15-dev.md) · [M3 开发计划](MACOS_DEVELOPMENT_PLAN.md#m3)
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
@@ -23,7 +23,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 | M2.5 设置与持久化 | 截图页与外观页的工具条预览居中。T 工具提供色板、字号滑杆与 px 读数 | Rust 62 项、Swift 30 项和固定签名检查通过 | 截图页与文字参数待 U2-5a、U2-5c 复测。主题预览待 U2-5d 复测 | `0.7.2 (11)`，源码 `e0232f4`。[主题预览修复](validation/macos/m2-5-e0232f4-11-dev.md) · [截图页与文字参数](validation/macos/m2-5-31ab469-10-dev.md) |
 | M2.6 样式与主题 | 截图参数条提供滑杆与只读 px 值。设置的矩形、箭头、画笔和文字各使用独立滑杆 | Rust 62 项、Swift 33 项、设置独立写入与重读、PNG 像素及固定签名检查通过 | 用户确认两处滑杆修复复测通过 | `0.8.1 (13)`，源码 `dba2334`。[修复与验证](validation/macos/m2-6-dba2334-13-dev.md) |
 | M3.1 成图与色彩 | 裁剪、标注、圆角和 PNG 编码分阶段处理。复制和保存共用不可变成图，贴图可复用。Display P3 转为 sRGB，无法可靠转换为 SDR 时结束本次采集 | Rust 63 项、Swift 37 项、PNG 边缘像素与固定签名检查通过 | 用户确认复测通过，外接屏环境未另列 | `0.9.0 (14)`，源码 `81ffdc7`。[构建与验证](validation/macos/m3-1-81ffdc7-14-dev.md) |
-| M3.2 JPEG 与圆角 | 原生面板支持 PNG/JPEG，JPEG 采用 90% 品质、白底和 `.jpeg` 扩展名。设置提供默认格式和圆角预览。临时选择 JPEG 保留本次圆角和默认偏好 | Rust 63 项、Swift 41 项、PNG/JPEG 像素和固定签名检查通过 | 待 U3-1、U3-2、U3-2a | `0.10.0 (15)`，源码 `2cfffa1`。[构建与验证](validation/macos/m3-2-2cfffa1-15-dev.md) |
+| M3.2 JPEG 与圆角 | 原生面板支持 PNG/JPEG，JPEG 采用 90% 品质、白底和 `.jpeg` 扩展名。设置提供默认格式和圆角预览。临时选择 JPEG 保留本次圆角和默认偏好 | Rust 63 项、Swift 41 项、PNG/JPEG 像素和固定签名检查通过 | 用户确认复测通过 | `0.10.0 (15)`，源码 `2cfffa1`。[构建与验证](validation/macos/m3-2-2cfffa1-15-dev.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
