@@ -6,7 +6,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-15
 
-**固定签名版 `M2.5-e0232f4-11-dev` 已将主题分组内的工具条预览居中，待 [U2-5d 复测](validation/macos/README.md#u2)**。上一版交付的截图页预览与文字参数待 U2-5a、U2-5c 复测。下一项为 [M2.6 剩余样式与主题工作](MACOS_DEVELOPMENT_PLAN.md#m2)。
+**M2.6 已交付固定签名版 `M2.6-ccbcef6-12-dev`，待 [U2-5b 亲测](validation/macos/README.md#u2)**。截图页与主题页的工具条预览及文字参数仍待 U2-5a、U2-5c、U2-5d 复测。下一项为 [M3.1 输出合成](MACOS_DEVELOPMENT_PLAN.md#m3)。
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
@@ -21,6 +21,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 | M2.3 矩形与画笔 | 线宽滑杆修复 | Rust 62 项、Swift 13 项、浅深离屏对照及固定签名检查通过 | 用户通过 U2-3 复验 | `0.5.1 (6)`，源码 `33a9b13`。[修复与构建记录](validation/macos/m2-3-33a9b13-6-dev.md) |
 | M2.4 中文文字 | 固定 T 图标，直接复制保存，点框外或切换工具自动结束编辑 | Rust 62 项、Swift 20 项、像素与固定签名检查通过 | 用户通过 U2-4 复验 | `0.6.1 (8)`，源码 `5faa97b`。[修复与验证](validation/macos/m2-4-5faa97b-8-dev.md) |
 | M2.5 设置与持久化 | 截图页与外观页的工具条预览居中。T 工具提供色板、字号滑杆与 px 读数 | Rust 62 项、Swift 30 项和固定签名检查通过 | 截图页与文字参数待 U2-5a、U2-5c 复测。主题预览待 U2-5d 复测 | `0.7.2 (11)`，源码 `e0232f4`。[主题预览修复](validation/macos/m2-5-e0232f4-11-dev.md) · [截图页与文字参数](validation/macos/m2-5-31ab469-10-dev.md) |
+| M2.6 样式与主题 | 截图参数条直接输入线宽与字号。设置滑杆支持滚轮微调，和画布共用整数步进逻辑 | Rust 62 项、Swift 33 项、浅深离屏像素、固定签名和包检查通过 | 待 U2-5b 验证 | `0.8.0 (12)`，源码 `ccbcef6`。[构建与验证](validation/macos/m2-6-ccbcef6-12-dev.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
