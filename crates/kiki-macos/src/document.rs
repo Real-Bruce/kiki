@@ -1,15 +1,53 @@
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use kiki_core::{
-    annotation::{Editor, Object, ObjectHit, Shape, Style, Tool},
+    annotation::{
+        Editor, Object, ObjectHit, Shape, Style, Tool, hits_text_rotation, rotate_point,
+        text_center, text_frame_hit_bounds,
+    },
     config::{MAX_STROKE_WIDTH, MIN_STROKE_WIDTH},
     geometry::PixelRect,
     selection::{PixelPoint, Selection, contains},
 };
 
-use crate::annotations::{Annotations, project_rect};
-use crate::desktop::{Desktop, Plan, RenderLayout, UNITS_PER_POINT, desktop_point, desktop_rect};
+use crate::annotations::{Annotations, project_rect, text_bounds};
+use crate::desktop::{
+    Desktop, Plan, RenderLayout, UNITS_PER_POINT, desktop_point, desktop_rect, logical_rect,
+};
 use crate::engine::Status;
+use crate::platform::text::TextLayout;
+
+pub(crate) const MAX_TEXT_UTF16: usize = 16_384;
+
+struct TextPress {
+    start: PixelPoint,
+    index: Option<usize>,
+    moved: bool,
+}
+
+pub(crate) struct TextDraft {
+    index: Option<usize>,
+    layout: RenderLayout,
+    anchor: PixelPoint,
+    wrap_width: f32,
+    size: f32,
+    style: Style,
+    pub x: f64,
+    pub y: f64,
+    pub height: f64,
+}
+
+impl TextDraft {
+    pub fn editor_width(&self) -> f64 {
+        f64::from(self.wrap_width) / self.layout.sx
+    }
+    pub fn editor_font(&self) -> f64 {
+        f64::from(self.size) / self.layout.sy
+    }
+    pub fn color(&self) -> [u8; 3] {
+        self.style.color
+    }
+}
 
 pub(crate) struct Document {
     desktop: Arc<Desktop>,
@@ -17,6 +55,8 @@ pub(crate) struct Document {
     editor: Editor,
     click_target: Option<(PixelPoint, PixelRect)>,
     pen_limit: bool,
+    text_press: Option<TextPress>,
+    text_draft: Option<TextDraft>,
 }
 
 impl Document {
@@ -28,6 +68,8 @@ impl Document {
             editor: Editor::default(),
             click_target: None,
             pen_limit: false,
+            text_press: None,
+            text_draft: None,
         })
     }
 
@@ -51,6 +93,9 @@ impl Document {
         y: f64,
         move_selection: bool,
     ) -> Result<(), Status> {
+        if self.text_draft.is_some() {
+            return Err(Status::Busy);
+        }
         let point = desktop_point(x, y)?;
         match phase {
             1 => {
@@ -59,17 +104,38 @@ impl Document {
                 self.editor.finish_parameter_adjustment();
                 let radius = (5.0 * UNITS_PER_POINT) as i32;
                 if !move_selection
-                    && self.stroke_tool()
+                    && (self.stroke_tool() || self.editor.tool == Tool::Text)
                     && self.selection.resize_at(point, radius).is_none()
                     && self
                         .selection
                         .rect
                         .is_some_and(|rect| contains(rect, point))
                 {
-                    let hit = self.annotation_hit(point)?;
-                    self.editor
-                        .begin_at(point, hit)
-                        .map_err(|_| Status::Failed)?;
+                    if self.editor.tool == Tool::Text {
+                        match self.text_hit(point)? {
+                            Some(hit @ (ObjectHit::Rotate(_) | ObjectHit::Move(_))) => {
+                                self.editor
+                                    .begin_at(point, Some(hit))
+                                    .map_err(|_| Status::Failed)?;
+                            }
+                            hit => {
+                                let index = match hit {
+                                    Some(ObjectHit::Text(i)) => Some(i),
+                                    _ => None,
+                                };
+                                self.text_press = Some(TextPress {
+                                    start: point,
+                                    index,
+                                    moved: false,
+                                });
+                            }
+                        }
+                    } else {
+                        let hit = self.annotation_hit(point)?;
+                        self.editor
+                            .begin_at(point, hit)
+                            .map_err(|_| Status::Failed)?;
+                    }
                 } else {
                     self.editor.selected = None;
                     if !move_selection {
@@ -78,12 +144,25 @@ impl Document {
                     self.selection.begin(point, radius);
                 }
             }
+            2 if self.text_press.is_some() => {
+                if let Some(press) = &mut self.text_press {
+                    press.moved |= !text_click(press.start, point);
+                }
+            }
             2 if self.editor.active() => self.editor.update(point),
             2 => {
                 if self.click_target.is_some_and(|(start, _)| start != point) {
                     self.click_target = None;
                 }
                 self.selection.update(point);
+            }
+            3 if self.text_press.is_some() => {
+                if let Some(press) = self.text_press.take()
+                    && !press.moved
+                    && text_click(press.start, point)
+                {
+                    self.begin_text(press)?;
+                }
             }
             3 if self.editor.active() => self.editor.finish(point),
             3 => {
@@ -101,6 +180,174 @@ impl Document {
             _ => return Err(Status::Invalid),
         }
         self.pen_limit |= self.editor.take_warning().is_some();
+        Ok(())
+    }
+
+    fn text_hit(&self, point: PixelPoint) -> Result<Option<ObjectHit>, Status> {
+        let Some(plan) = self.plan() else {
+            return Ok(None);
+        };
+        let scale = UNITS_PER_POINT as f32;
+        let geometry = |object: &Object| {
+            if let Shape::Text {
+                bounds,
+                ref content,
+                size,
+                wrap_width,
+                angle,
+            } = object.shape
+            {
+                let measured = TextLayout::new(content, f64::from(size), f64::from(wrap_width))?;
+                return Ok(Some((
+                    text_bounds(text_center(bounds), &measured, plan.layout),
+                    angle,
+                )));
+            }
+            Ok::<_, Status>(None)
+        };
+        let objects = self.editor.objects();
+        if let Some(index) = self.editor.selected
+            && let Some(object) = objects.get(index)
+            && let Some((bounds, angle)) = geometry(object)?
+            && hits_text_rotation(
+                point,
+                kiki_core::annotation::text_rotation_handle(bounds, angle, scale),
+                scale,
+            )
+        {
+            return Ok(Some(ObjectHit::Rotate(index)));
+        }
+        for (index, object) in objects.iter().enumerate().rev() {
+            let Some((bounds, angle)) = geometry(object)? else {
+                continue;
+            };
+            let (x, y) = rotate_point(bounds, -angle, f64::from(point.x), f64::from(point.y));
+            let local = PixelPoint {
+                x: x.round() as i32,
+                y: y.round() as i32,
+            };
+            if contains(bounds, local) {
+                return Ok(Some(ObjectHit::Text(index)));
+            }
+            if contains(text_frame_hit_bounds(bounds, scale), local) {
+                return Ok(Some(ObjectHit::Move(index)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn begin_text(&mut self, press: TextPress) -> Result<(), Status> {
+        let selection = self.selection.rect.ok_or(Status::Invalid)?;
+        let layout = self.plan().ok_or(Status::TooLarge)?.layout;
+        let draft = if let Some(index) = press.index {
+            let object = self.editor.objects().get(index).ok_or(Status::Stale)?;
+            let Shape::Text {
+                bounds,
+                ref content,
+                size,
+                wrap_width,
+                ..
+            } = object.shape
+            else {
+                return Err(Status::Stale);
+            };
+            let measured = TextLayout::new(content, f64::from(size), f64::from(wrap_width))?;
+            let initial = logical_rect(text_bounds(text_center(bounds), &measured, layout));
+            TextDraft {
+                index: Some(index),
+                layout,
+                anchor: press.start,
+                wrap_width,
+                size,
+                style: object.style,
+                x: initial.left,
+                y: initial.top,
+                height: initial.bottom - initial.top,
+            }
+        } else {
+            let size = f32::from(self.editor.text_size);
+            let available =
+                (f64::from(selection.right) - f64::from(press.start.x)) / UNITS_PER_POINT;
+            TextDraft {
+                index: None,
+                layout,
+                anchor: press.start,
+                wrap_width: (available * layout.sx).clamp(f64::from(size) * 2.0, 1024.0) as f32,
+                size,
+                style: self.editor.style(),
+                x: f64::from(press.start.x) / UNITS_PER_POINT,
+                y: f64::from(press.start.y) / UNITS_PER_POINT,
+                height: f64::from(size) * 2.0 / layout.sy,
+            }
+        };
+        self.editor.selected = press.index;
+        self.text_draft = Some(draft);
+        Ok(())
+    }
+
+    pub(crate) fn text_draft(&self) -> Option<(&TextDraft, &str)> {
+        let draft = self.text_draft.as_ref()?;
+        let content = match draft
+            .index
+            .and_then(|index| self.editor.objects().get(index))
+        {
+            Some(Object {
+                shape: Shape::Text { content, .. },
+                ..
+            }) => content.as_str(),
+            _ => "",
+        };
+        Some((draft, content))
+    }
+
+    pub(crate) fn commit_text(&mut self, input: &str) -> Result<(), Status> {
+        let draft = self.text_draft.as_ref().ok_or(Status::Stale)?;
+        let content = if input.contains('\r') {
+            Cow::Owned(input.replace("\r\n", "\n").replace('\r', "\n"))
+        } else {
+            Cow::Borrowed(input)
+        };
+        let length =
+            content.encode_utf16().count() + content.bytes().filter(|b| *b == b'\n').count();
+        if length > MAX_TEXT_UTF16 {
+            return Err(Status::TooLarge);
+        }
+        let measured =
+            TextLayout::new(&content, f64::from(draft.size), f64::from(draft.wrap_width))?;
+        let (center, angle) = if let Some(index) = draft.index {
+            let object = self.editor.objects().get(index).ok_or(Status::Stale)?;
+            let Shape::Text { bounds, angle, .. } = object.shape else {
+                return Err(Status::Stale);
+            };
+            (text_center(bounds), angle)
+        } else {
+            (
+                (
+                    f64::from(draft.anchor.x)
+                        + measured.width / draft.layout.sx * UNITS_PER_POINT / 2.0,
+                    f64::from(draft.anchor.y)
+                        + measured.height / draft.layout.sy * UNITS_PER_POINT / 2.0,
+                ),
+                0.0,
+            )
+        };
+        let bounds = text_bounds(center, &measured, draft.layout);
+        self.editor
+            .commit_text(
+                draft.index,
+                Object {
+                    shape: Shape::Text {
+                        bounds,
+                        content: content.into_owned(),
+                        size: draft.size,
+                        wrap_width: draft.wrap_width,
+                        angle,
+                    },
+                    style: draft.style,
+                },
+            )
+            .map_err(|_| Status::Failed)?;
+        self.text_draft = None;
         Ok(())
     }
 
@@ -204,11 +451,14 @@ impl Document {
     pub(crate) fn cancel_gesture(&mut self) -> bool {
         self.click_target = None;
         self.pen_limit = false;
-        self.editor.cancel() || self.selection.cancel_drag()
+        self.text_draft.take().is_some()
+            || self.text_press.take().is_some()
+            || self.editor.cancel()
+            || self.selection.cancel_drag()
     }
 
     pub(crate) fn command(&mut self, action: u32, display_id: u32) -> Result<(), Status> {
-        if self.selection.active() || self.editor.active() {
+        if self.editing_in_progress() {
             return Err(Status::Busy);
         }
         self.editor.finish_parameter_adjustment();
@@ -222,9 +472,17 @@ impl Document {
                 .fullscreen(desktop_rect(self.desktop.display(display_id)?.bounds)?),
             6 => self.toggle_tool(Tool::Rectangle),
             7 => self.toggle_tool(Tool::Pen),
+            8 => self.toggle_tool(Tool::Text),
             _ => return Err(Status::Invalid),
         }
         Ok(())
+    }
+
+    pub(crate) fn editing_in_progress(&self) -> bool {
+        self.editor.active()
+            || self.selection.active()
+            || self.text_press.is_some()
+            || self.text_draft.is_some()
     }
 
     fn toggle_tool(&mut self, tool: Tool) {
@@ -272,17 +530,28 @@ impl Document {
     pub(crate) fn edit_flags(&self) -> u32 {
         u32::from(self.editor.tool == Tool::Arrow)
             | (u32::from(self.editor.can_undo()) << 1)
-            | (u32::from(self.editor.active() || self.selection.active()) << 2)
+            | (u32::from(
+                self.editor.active() || self.selection.active() || self.text_press.is_some(),
+            ) << 2)
             | (u32::from(self.editor.tool == Tool::Rectangle) << 3)
             | (u32::from(self.editor.tool == Tool::Pen) << 4)
             | (u32::from(self.pen_limit) << 5)
             | (u32::from(self.editor.active()) << 6)
+            | (u32::from(self.editor.tool == Tool::Text) << 7)
+            | (u32::from(self.text_draft.is_some()) << 8)
     }
 
     pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {
         let mut annotations = Annotations::default();
         if layout.width != 0 {
             for (index, object) in self.editor.objects().iter().enumerate() {
+                if self
+                    .text_draft
+                    .as_ref()
+                    .is_some_and(|draft| draft.index == Some(index))
+                {
+                    continue;
+                }
                 let selected =
                     self.editor.selected == Some(index) && object.matches_tool(self.editor.tool);
                 annotations.push(object, layout, selected)?;
@@ -290,6 +559,11 @@ impl Document {
         }
         Ok(annotations)
     }
+}
+
+fn text_click(start: PixelPoint, end: PixelPoint) -> bool {
+    let tolerance = (4.0 * UNITS_PER_POINT) as u32;
+    start.x.abs_diff(end.x) <= tolerance && start.y.abs_diff(end.y) <= tolerance
 }
 
 #[cfg(test)]

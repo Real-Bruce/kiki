@@ -169,6 +169,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                 model?.perform(action, display: display)
             }
             overlay.onSpace = { [weak model] active in model?.moveSelection = active }
+            overlay.isEditingText = { [weak model] in model?.textDraft != nil }
+            overlay.allowsTextFocus = { [weak model] in model?.controlDisplay == frame.displayID }
             overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
                                                                         frame: frame, safeArea: safe))
             captureWindows[frame.displayID] = overlay
@@ -238,16 +240,20 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
 private final class FreezeWindow: NSWindow {
     var onAction: ((CaptureAction) -> Void)?
     var onSpace: ((Bool) -> Void)?
-    override var canBecomeKey: Bool { true }
+    var isEditingText: (() -> Bool)?
+    var allowsTextFocus: (() -> Bool)?
+    override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
+        guard isEditingText?() != true, event.modifierFlags.contains(.command),
+              let action = CaptureAction.keyboardAction(event)
         else { return super.performKeyEquivalent(with: event) }
         if !event.isARepeat { onAction?(action) }
         return true
     }
 
     override func keyDown(with event: NSEvent) {
+        if isEditingText?() == true { super.keyDown(with: event); return }
         if event.keyCode == 49 {
             onSpace?(true)
         } else if let action = CaptureAction.keyboardAction(event) {
@@ -258,10 +264,12 @@ private final class FreezeWindow: NSWindow {
     }
 
     override func keyUp(with event: NSEvent) {
-        if event.keyCode == 49 { onSpace?(false) } else { super.keyUp(with: event) }
+        if event.keyCode == 49, isEditingText?() != true { onSpace?(false) } else { super.keyUp(with: event) }
     }
 
-    override func cancelOperation(_ sender: Any?) { onAction?(.cancel) }
+    override func cancelOperation(_ sender: Any?) {
+        if isEditingText?() != true { onAction?(.cancel) }
+    }
 }
 
 private extension NSScreen {

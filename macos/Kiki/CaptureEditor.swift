@@ -3,15 +3,16 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case rectangle, arrow, pen, undo, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, undo, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .undo, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .undo, .save, .copy, .cancel]
 
     var toolFlag: Int {
         switch self {
         case .rectangle: return KIKI_RECTANGLE_ACTIVE
         case .arrow: return KIKI_ARROW_ACTIVE
         case .pen: return KIKI_PEN_ACTIVE
+        case .text: return KIKI_TEXT_ACTIVE
         default: return 0
         }
     }
@@ -21,6 +22,7 @@ enum CaptureAction {
         case .rectangle: return "矩形"
         case .arrow: return "箭头"
         case .pen: return "画笔"
+        case .text: return "文字"
         case .undo: return "撤销（⌘Z）"
         case .save: return "保存 PNG（⌘S）"
         case .copy: return "复制（回车）"
@@ -36,6 +38,7 @@ enum CaptureAction {
         case .rectangle: return "rectangle"
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
+        case .text: return "textformat"
         case .undo: return "arrow.uturn.backward"
         case .save: return "square.and.arrow.down"
         case .copy: return "square.on.square"
@@ -69,6 +72,7 @@ final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
     @Published private(set) var annotations: CaptureAnnotations?
+    @Published private(set) var textDraft: CaptureTextDraft?
     @Published private(set) var controlDisplay: UInt32
     @Published private(set) var outputMessage: String?
     @Published private(set) var busy = false {
@@ -85,6 +89,7 @@ final class CaptureEditorModel: ObservableObject {
     private var outputTask: Task<Void, Never>?
     private var widthWheelTask: Task<Void, Never>?
     private var wheelRemainder = 0.0
+    private weak var textInput: CaptureTextView?
 
     var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
     var flags: Int { annotations?.flags ?? 0 }
@@ -101,6 +106,10 @@ final class CaptureEditorModel: ObservableObject {
 
     func drag(_ phase: Int, point: CGPoint) {
         guard !busy else { return }
+        if textDraft != nil {
+            if phase == KIKI_DRAG_BEGIN { focusTextInput() }
+            return
+        }
         do {
             if phase == KIKI_DRAG_BEGIN {
                 finishWidthAdjustment()
@@ -116,6 +125,13 @@ final class CaptureEditorModel: ObservableObject {
                     if let host = underPointer ?? intersecting { controlDisplay = host.displayID }
                 } else if let display = frames.first(where: { $0.bounds.contains(point) }) {
                     hover(at: point, display: display.displayID)
+                }
+                if flags & KIKI_TEXT_DRAFT != 0, let draft = try engine.textDraft(session: session) {
+                    if let selection, let host = frames.first(where: {
+                        $0.bounds.contains(draft.origin) && $0.bounds.intersects(selection)
+                    }) { controlDisplay = host.displayID }
+                    moveSelection = false
+                    textDraft = draft
                 }
             }
         } catch {
@@ -139,8 +155,38 @@ final class CaptureEditorModel: ObservableObject {
 
     func cancelGesture() -> Bool {
         guard engine.cancelGesture(session: session) else { return false }
+        textDraft = nil
+        textInput = nil
+        outputMessage = nil
         try? refresh()
         return true
+    }
+
+    func connectTextInput(_ view: CaptureTextView) {
+        guard textDraft != nil else { return }
+        textInput = view
+        focusTextInput()
+    }
+
+    private func focusTextInput() {
+        guard let textInput, let window = textInput.window else { return }
+        if !window.isKeyWindow { window.makeKey() }
+        if window.firstResponder !== textInput { window.makeFirstResponder(textInput) }
+    }
+
+    func commitText(_ content: String) {
+        guard textDraft != nil else { return }
+        do {
+            try engine.commitText(session: session, content: content)
+            textDraft = nil
+            textInput = nil
+            outputMessage = nil
+            try refresh()
+        } catch EngineFailure.tooLarge {
+            outputMessage = "文字超过 16,384 个 UTF-16 单元，请缩短后提交。"
+        } catch {
+            outputMessage = "文字未能提交，请重试。"
+        }
     }
 
     private func refresh() throws {
@@ -204,7 +250,7 @@ final class CaptureEditorModel: ObservableObject {
             if !cancelGesture() { onClose?() }
             return
         }
-        guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        guard flags & KIKI_DRAG_ACTIVE == 0, textDraft == nil else { return }
         finishWidthAdjustment()
         if action == .copy || action == .save {
             if layout.width != 0 { startOutput(action) }
@@ -216,6 +262,7 @@ final class CaptureEditorModel: ObservableObject {
         case .rectangle: command = KIKI_RECTANGLE
         case .arrow: command = KIKI_ARROW
         case .pen: command = KIKI_PEN
+        case .text: command = KIKI_TEXT
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
@@ -336,7 +383,7 @@ struct CaptureEditor: View {
                 let toolbar = toolbarFrame(around: bounds)
                 let labelY = max(safeArea.minY + 4, bounds.minY - 29)
                 let size = "\(model.layout.width) × \(model.layout.height) px"
-                let drawing = model.flags & KIKI_ANNOTATION_DRAG != 0
+                let drawing = model.flags & KIKI_ANNOTATION_DRAG != 0 && model.hasStrokeTool
                 Text(drawing ? "\(size) · 线宽 \(model.strokeWidth) px" : size)
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -345,7 +392,9 @@ struct CaptureEditor: View {
                             y: (toolbar.minY - 23...toolbar.maxY).contains(labelY)
                                 ? max(safeArea.minY + 4, bounds.minY + 4) : labelY)
                     .allowsHitTesting(false)
-                if model.flags & KIKI_DRAG_ACTIVE == 0 {
+                if let draft = model.textDraft {
+                    textEditor(draft)
+                } else if model.flags & KIKI_DRAG_ACTIVE == 0 {
                     VStack(spacing: 5) {
                         toolbarView
                         if model.hasStrokeTool { strokeParameters }
@@ -371,6 +420,28 @@ struct CaptureEditor: View {
                     .allowsHitTesting(false)
             }
         }.ignoresSafeArea()
+    }
+
+    private func textEditor(_ draft: CaptureTextDraft) -> some View {
+        let width = min(safeArea.width, max(draft.width + 12, 152))
+        let height = min(max(45, draft.height + 14), min(180, max(45, safeArea.height - 24)))
+        let origin = CGPoint(x: draft.origin.x - frame.bounds.minX - 6,
+                             y: draft.origin.y - frame.bounds.minY - 6)
+        let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
+        let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height - 23))
+        return VStack(alignment: .leading, spacing: 3) {
+            InlineCaptureText(draft: draft, onCommit: model.commitText,
+                              onCancel: { _ = model.cancelGesture() }, onReady: model.connectTextInput)
+                .frame(width: width, height: height)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
+            Text("⌘↩ 完成 · Esc 取消")
+                .font(.caption)
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                .allowsHitTesting(false)
+        }
+        .offset(x: x, y: y)
     }
 
     private var toolbarView: some View {
@@ -452,7 +523,7 @@ struct CaptureEditor: View {
     }
 
     private func toolbarFrame(around rect: CGRect) -> CGRect {
-        let width = min(safeArea.width, model.hasStrokeTool ? 372 : 292)
+        let width = min(safeArea.width, model.hasStrokeTool ? 372 : 329)
         let height: CGFloat = model.hasStrokeTool ? 76 : 42
         let gap: CGFloat = 10
         let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
@@ -478,6 +549,9 @@ struct CaptureEditor: View {
         var roundHandles = false
         for item in annotations.items {
             let color = Color(rgb: item.rgb)
+            if item.kind == KIKI_SHAPE_TEXT {
+                drawing.withCGContext { annotations.drawText(of: item, in: $0) }
+            }
             annotations.withVertices(of: item) { points in
                 switch (Int(item.kind), points.count) {
                 case (KIKI_SHAPE_ARROW, 5):
@@ -506,6 +580,20 @@ struct CaptureEditor: View {
                         drawing.stroke(path, with: .color(color),
                                        style: StrokeStyle(lineWidth: item.width, lineCap: .round, lineJoin: .round))
                     }
+                case (KIKI_SHAPE_TEXT, 6):
+                    let local = points.map { CGPoint(x: origin.x + $0.x / layout.sx, y: origin.y + $0.y / layout.sy) }
+                    let outline = Path { path in
+                        path.move(to: local[0])
+                        for point in local[1...3] { path.addLine(to: point) }
+                        path.closeSubpath()
+                        path.move(to: local[4])
+                        path.addLine(to: local[5])
+                    }
+                    grips.stroke(outline, with: .color(.white.opacity(0.8)), lineWidth: 2)
+                    grips.stroke(outline, with: .color(accent), lineWidth: 1)
+                    let handle = dot(at: local[5], diameter: 8)
+                    grips.fill(handle, with: .color(.white))
+                    grips.stroke(handle, with: .color(accent), lineWidth: 1.5)
                 default: break
                 }
             }

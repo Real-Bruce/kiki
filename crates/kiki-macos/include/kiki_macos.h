@@ -53,22 +53,24 @@ typedef struct KikiRenderLayout {
 enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
 enum {
     KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5,
-    KIKI_RECTANGLE = 6, KIKI_PEN = 7,
+    KIKI_RECTANGLE = 6, KIKI_PEN = 7, KIKI_TEXT = 8,
 };
 enum {
     KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4,
     KIKI_RECTANGLE_ACTIVE = 8, KIKI_PEN_ACTIVE = 16, KIKI_PEN_LIMIT = 32,
-    KIKI_ANNOTATION_DRAG = 64,
+    KIKI_ANNOTATION_DRAG = 64, KIKI_TEXT_ACTIVE = 128, KIKI_TEXT_DRAFT = 256,
 };
 
 typedef struct KikiVertex { double x, y; } KikiVertex;
-enum { KIKI_SHAPE_ARROW = 1, KIKI_SHAPE_RECTANGLE = 2, KIKI_SHAPE_PEN = 3 };
+enum { KIKI_SHAPE_ARROW = 1, KIKI_SHAPE_RECTANGLE = 2, KIKI_SHAPE_PEN = 3, KIKI_SHAPE_TEXT = 4 };
 // Arrow vertices are start, tip, stem, left and right. Rectangles use eight clockwise handles
-// from the top-left corner. A one-point pen path renders as a dot.
+// from the top-left corner. A one-point pen path renders as a dot. Selected text has four frame
+// corners, the rotation stem origin and the rotation handle, in that order.
 typedef struct KikiAnnotation {
     size_t first, count;
     double width;
     uint32_t rgb, kind, selected;
+    size_t text_index;
 } KikiAnnotation;
 
 typedef struct KikiAnnotationsView {
@@ -79,6 +81,13 @@ typedef struct KikiAnnotationsView {
     uint32_t flags, rgb;
     uint8_t width;
 } KikiAnnotationsView;
+
+typedef struct KikiTextDraft {
+    const uint8_t *bytes;
+    size_t length;
+    double x, y, width, height, font_size;
+    uint32_t rgb;
+} KikiTextDraft;
 
 typedef void (*KikiHotkeyCallback)(void);
 
@@ -119,6 +128,11 @@ KikiStatus kiki_engine_stroke_color(KikiEngine *engine, uint64_t session, uint32
 KikiStatus kiki_engine_annotations(KikiEngine *engine, uint64_t session,
     const KikiAnnotations **snapshot, KikiAnnotationsView *view);
 void kiki_annotations_release(const KikiAnnotations *snapshot);
+// The context is an exclusive synchronous CGContextRef with an output-pixel y-down transform.
+KikiStatus kiki_annotations_draw_text(const KikiAnnotations *snapshot, size_t index, void *context);
+// Returns KIKI_PENDING without a draft. Copy the borrowed UTF-8 bytes before the next engine call.
+KikiStatus kiki_engine_text_draft(KikiEngine *engine, uint64_t session, KikiTextDraft *view);
+KikiStatus kiki_engine_commit_text(KikiEngine *engine, uint64_t session, const uint8_t *bytes, size_t length);
 
 // Export takes an immutable snapshot. Encoding and disk writing can run off the main thread.
 KikiStatus kiki_engine_export(KikiEngine *engine, uint64_t session, KikiExport **export_job);

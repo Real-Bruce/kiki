@@ -79,6 +79,10 @@ impl Export {
         }
         CGContext::clip(ctx);
         for annotation in &self.annotations.items {
+            if matches!(annotation.kind, Kind::Text) {
+                self.annotations.texts[annotation.text_index].draw(&context)?;
+                continue;
+            }
             let vertices =
                 &self.annotations.vertices[annotation.first..annotation.first + annotation.count];
             draw_annotation(&context, annotation, vertices);

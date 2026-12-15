@@ -17,7 +17,7 @@ if ! command -v cargo >/dev/null && [[ -x "$artifacts/toolchain/cargo/bin/cargo"
     export PATH="$CARGO_HOME/bin:$PATH"
 fi
 
-frameworks=(AppKit Carbon CoreFoundation CoreGraphics Foundation ImageIO ScreenCaptureKit)
+frameworks=(AppKit Carbon CoreFoundation CoreGraphics CoreText Foundation ImageIO ScreenCaptureKit)
 cd "$root"
 
 macos_signing_identity() {

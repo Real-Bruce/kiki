@@ -1,10 +1,18 @@
 use kiki_core::{
-    annotation::{Object, Shape, arrow_head},
+    annotation::{
+        Object, Shape, arrow_head, rotate_point, text_center, text_frame, text_rotation_handle,
+    },
     geometry::PixelRect,
     selection::{PixelPoint, Selection},
 };
 
-use crate::{desktop::RenderLayout, engine::Status};
+use objc2_core_graphics::CGContext;
+
+use crate::{
+    desktop::{RenderLayout, UNITS_PER_POINT},
+    engine::Status,
+    platform::text::TextLayout,
+};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -28,6 +36,7 @@ pub(crate) enum Kind {
     Arrow = 1,
     Rectangle = 2,
     Pen = 3,
+    Text = 4,
 }
 
 #[repr(C)]
@@ -38,12 +47,70 @@ pub(crate) struct Annotation {
     pub rgb: u32,
     pub kind: Kind,
     pub selected: u32,
+    pub text_index: usize,
 }
 
 #[derive(Default)]
 pub(crate) struct Annotations {
     pub items: Vec<Annotation>,
     pub vertices: Vec<Vertex>,
+    pub texts: Vec<TextDrawing>,
+}
+
+pub(crate) struct TextDrawing {
+    content: String,
+    size: f64,
+    wrap_width: f64,
+    center: Vertex,
+    angle: f64,
+    sx: f64,
+    sy: f64,
+    color: [u8; 3],
+}
+
+impl TextDrawing {
+    pub(crate) fn draw(&self, context: &CGContext) -> Result<(), Status> {
+        let text = TextLayout::new(&self.content, self.size, self.wrap_width)?;
+        let context_ref = Some(context);
+        CGContext::save_g_state(context_ref);
+        CGContext::translate_ctm(context_ref, self.center.x, self.center.y);
+        // Rotate in desktop points before converting the glyph dimensions back to pixels.
+        CGContext::scale_ctm(context_ref, self.sx, self.sy);
+        CGContext::rotate_ctm(context_ref, self.angle);
+        CGContext::scale_ctm(context_ref, self.sx.recip(), self.sy.recip());
+        CGContext::translate_ctm(context_ref, -text.width / 2.0, text.height / 2.0);
+        CGContext::scale_ctm(context_ref, 1.0, -1.0);
+        let [r, g, b] = self.color.map(|v| f64::from(v) / 255.0);
+        CGContext::set_rgb_fill_color(context_ref, r, g, b, 1.0);
+        let result = text.draw(context);
+        CGContext::restore_g_state(context_ref);
+        result
+    }
+}
+
+pub(crate) fn text_bounds(
+    center: (f64, f64),
+    text: &TextLayout,
+    layout: RenderLayout,
+) -> PixelRect {
+    let (x, y) = center;
+    let (rx, ry) = (
+        text.width / layout.sx * UNITS_PER_POINT / 2.0,
+        text.height / layout.sy * UNITS_PER_POINT / 2.0,
+    );
+    PixelRect {
+        left: (x - rx).round() as i32,
+        top: (y - ry).round() as i32,
+        right: (x + rx).round() as i32,
+        bottom: (y + ry).round() as i32,
+    }
+}
+
+fn text_vertex(x: f64, y: f64, layout: RenderLayout) -> Vertex {
+    Vertex {
+        x: (x / UNITS_PER_POINT - layout.x) * layout.sx,
+        y: (y / UNITS_PER_POINT - layout.y) * layout.sy,
+    }
 }
 
 impl Annotations {
@@ -54,6 +121,7 @@ impl Annotations {
         selected: bool,
     ) -> Result<(), Status> {
         let first = self.vertices.len();
+        let text_index = self.texts.len();
         let kind = match &object.shape {
             Shape::Arrow(a, b) => {
                 let (a, b) = (layout.pixel(*a), layout.pixel(*b));
@@ -94,6 +162,51 @@ impl Annotations {
                 }
                 Kind::Pen
             }
+            Shape::Text {
+                bounds,
+                content,
+                size,
+                wrap_width,
+                angle,
+            } => {
+                if selected {
+                    let measured =
+                        TextLayout::new(content, f64::from(*size), f64::from(*wrap_width))?;
+                    let bounds = text_bounds(text_center(*bounds), &measured, layout);
+                    let frame = text_frame(bounds, UNITS_PER_POINT as f32);
+                    self.reserve(6)?;
+                    let rotate = |x, y| {
+                        let (x, y) = rotate_point(bounds, *angle, x, y);
+                        text_vertex(x, y, layout)
+                    };
+                    let handles = Selection::handles(frame);
+                    self.vertices.extend(
+                        [0, 2, 4, 6, 1]
+                            .map(|i| rotate(f64::from(handles[i].x), f64::from(handles[i].y))),
+                    );
+                    let handle = text_rotation_handle(bounds, *angle, UNITS_PER_POINT as f32);
+                    self.vertices.push(text_vertex(
+                        f64::from(handle.x),
+                        f64::from(handle.y),
+                        layout,
+                    ));
+                } else {
+                    self.reserve(0)?;
+                }
+                let (x, y) = text_center(*bounds);
+                self.texts.try_reserve(1).map_err(|_| Status::TooLarge)?;
+                self.texts.push(TextDrawing {
+                    content: content.clone(),
+                    size: f64::from(*size),
+                    wrap_width: f64::from(*wrap_width),
+                    center: text_vertex(x, y, layout),
+                    angle: *angle,
+                    sx: layout.sx,
+                    sy: layout.sy,
+                    color: object.style.color,
+                });
+                Kind::Text
+            }
             _ => return Ok(()),
         };
         self.items.push(Annotation {
@@ -103,6 +216,7 @@ impl Annotations {
             rgb: rgb(object.style.color),
             kind,
             selected: u32::from(selected),
+            text_index,
         });
         Ok(())
     }

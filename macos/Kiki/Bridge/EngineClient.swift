@@ -42,6 +42,12 @@ final class CaptureAnnotations {
     var width: Int { Int(view.width) }
     var rgb: UInt32 { view.rgb }
 
+    func drawText(of item: KikiAnnotation, in context: CGContext) {
+        withExtendedLifetime(self) {
+            _ = kiki_annotations_draw_text(handle, item.text_index, Unmanaged.passUnretained(context).toOpaque())
+        }
+    }
+
     func withVertices<T>(of item: KikiAnnotation, _ body: (UnsafeBufferPointer<KikiVertex>) -> T) -> T {
         withExtendedLifetime(self) {
             guard item.first >= 0, item.count > 0, item.count <= view.vertex_count,
@@ -51,6 +57,15 @@ final class CaptureAnnotations {
             return body(UnsafeBufferPointer(start: vertices.advanced(by: item.first), count: item.count))
         }
     }
+}
+
+struct CaptureTextDraft {
+    let origin: CGPoint
+    let width: Double
+    let height: Double
+    let fontSize: Double
+    let rgb: UInt32
+    let content: String
 }
 
 final class CaptureFrame {
@@ -122,7 +137,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 5, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 6, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -217,6 +232,25 @@ final class RustEngineClient: EngineClient {
         try EngineFailure.check(kiki_engine_annotations(handle, session, &snapshot, &view))
         guard let snapshot else { throw EngineFailure.failed }
         return CaptureAnnotations(owning: snapshot, view: view)
+    }
+
+    func textDraft(session: UInt64) throws -> CaptureTextDraft? {
+        var view = KikiTextDraft()
+        let result = kiki_engine_text_draft(handle, session, &view)
+        if result == KIKI_PENDING { return nil }
+        try EngineFailure.check(result)
+        guard let bytes = view.bytes, view.length >= 0 else { throw EngineFailure.failed }
+        let content = String(decoding: UnsafeBufferPointer(start: bytes, count: view.length), as: UTF8.self)
+        return CaptureTextDraft(origin: CGPoint(x: view.x, y: view.y), width: view.width,
+                                height: view.height, fontSize: view.font_size, rgb: view.rgb, content: content)
+    }
+
+    func commitText(session: UInt64, content: String) throws {
+        let bytes = Array(content.utf8)
+        let result = bytes.withUnsafeBufferPointer {
+            kiki_engine_commit_text(handle, session, $0.baseAddress, $0.count)
+        }
+        try EngineFailure.check(result)
     }
 
     func export(session: UInt64) throws -> CaptureExport {

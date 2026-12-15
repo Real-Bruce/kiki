@@ -1,5 +1,6 @@
 use crate::annotations::{Annotation, Annotations, Vertex, rgb};
 use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
+use crate::document::MAX_TEXT_UTF16;
 use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
@@ -7,6 +8,7 @@ use crate::platform::{
     output::{self, Export, Png},
 };
 use kiki_core::geometry::PixelRect;
+use objc2_core_graphics::CGContext;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::Arc;
@@ -47,6 +49,18 @@ struct AnnotationsView {
     width: u8,
 }
 
+#[repr(C)]
+struct TextDraftView {
+    bytes: *const u8,
+    length: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    font_size: f64,
+    rgb: u32,
+}
+
 impl From<PixelRect> for SelectionView {
     fn from(rect: PixelRect) -> Self {
         let rect = logical_rect(rect);
@@ -84,7 +98,7 @@ unsafe extern "C" fn kiki_engine_export(
         }
         .ok_or(Status::Invalid)?;
         let document = engine.document(session)?;
-        if document.edit_flags() & 4 != 0 {
+        if document.editing_in_progress() {
             return Err(Status::Busy);
         }
         let plan = document.plan().ok_or(Status::Invalid)?;
@@ -158,7 +172,7 @@ unsafe extern "C" fn kiki_png_publish(png: *const Png) -> Status {
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    5
+    6
 }
 
 #[unsafe(no_mangle)]
@@ -478,6 +492,85 @@ unsafe extern "C" fn kiki_annotations_release(snapshot: *const Annotations) {
         // SAFETY: The caller returns the snapshot allocation exactly once, after all view access.
         let _ = catch_unwind(|| drop(unsafe { Box::from_raw(snapshot.cast_mut()) }));
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_annotations_draw_text(
+    snapshot: *const Annotations,
+    index: usize,
+    context: *const CGContext,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller retains the immutable snapshot and exclusively uses this valid
+        // Core Graphics context for the duration of the synchronous draw.
+        let (snapshot, context) = unsafe { (snapshot.as_ref(), context.as_ref()) };
+        let text = snapshot
+            .and_then(|s| s.texts.get(index))
+            .ok_or(Status::Invalid)?;
+        text.draw(context.ok_or(Status::Invalid)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_text_draft(
+    engine: *mut Engine,
+    session: u64,
+    output: *mut TextDraftView,
+) -> Status {
+    ffi_status(|| {
+        if output.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller grants exclusive main-thread access and writable output storage.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let (draft, content) = engine
+            .document(session)?
+            .text_draft()
+            .ok_or(Status::Pending)?;
+        // SAFETY: The checked output buffer is valid. Content only borrows the document until
+        // the caller copies it, before any further engine operation.
+        unsafe {
+            output.write(TextDraftView {
+                bytes: content.as_ptr(),
+                length: content.len(),
+                x: draft.x,
+                y: draft.y,
+                width: draft.editor_width(),
+                height: draft.height,
+                font_size: draft.editor_font(),
+                rgb: rgb(draft.color()),
+            })
+        };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_commit_text(
+    engine: *mut Engine,
+    session: u64,
+    bytes: *const u8,
+    length: usize,
+) -> Status {
+    ffi_status(|| {
+        if length > MAX_TEXT_UTF16 * 3 {
+            return Err(Status::TooLarge);
+        }
+        let content = if length == 0 {
+            ""
+        } else {
+            if bytes.is_null() {
+                return Err(Status::Invalid);
+            }
+            // SAFETY: Nonempty input has a valid readable UTF-8 buffer of the specified length
+            // held by the caller throughout this synchronous call.
+            let input = unsafe { std::slice::from_raw_parts(bytes, length) };
+            std::str::from_utf8(input).map_err(|_| Status::Invalid)?
+        };
+        // SAFETY: The caller grants exclusive access to the engine on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.commit_text(content)
+    })
 }
 
 #[unsafe(no_mangle)]

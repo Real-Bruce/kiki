@@ -1,7 +1,9 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
 import KikiRust
+import SwiftUI
 import Testing
 #if SWIFT_PACKAGE
 @testable import KikiLogic
@@ -367,6 +369,167 @@ struct CaptureTests {
         #expect(try rgba(image, x: 320, y: 120) == [52, 199, 89, 255])
         #expect(try rgba(image, x: 326, y: 120) == [180, 40, 10, 255])
         #expect(try rgba(image, x: 335, y: 115) == [180, 40, 10, 255])
+    }
+
+    @Test func textInputShortcutsLeaveCandidateKeysAndNativeEditingToAppKit() {
+        for key: UInt16 in [36, 49, 51, 53, 76, 123, 124, 125, 126] {
+            #expect(TextAnnotationKey.action(code: key, flags: [], marked: true) == .native)
+            #expect(TextAnnotationKey.action(code: key, flags: .command, marked: true) == .native)
+        }
+        #expect(TextAnnotationKey.action(code: 36, flags: [], marked: false) == .native)
+        #expect(TextAnnotationKey.action(code: 49, flags: [], marked: false) == .native)
+        #expect(TextAnnotationKey.action(code: 6, flags: .command, marked: false) == .native)
+        #expect(TextAnnotationKey.action(code: 36, flags: [.command, .shift], marked: false) == .native)
+        #expect(TextAnnotationKey.action(code: 36, flags: .command, marked: false) == .commit)
+        #expect(TextAnnotationKey.action(code: 76, flags: .command, marked: false) == .commit)
+        #expect(TextAnnotationKey.action(code: 53, flags: [], marked: false) == .cancel)
+    }
+
+    @Test func textDraftCommitRotateAndReeditPreserveContentAndAnchor() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 100, y: 100))
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let start = CGPoint(x: -45, y: 31)
+        try drag(engine, session, from: start, to: start)
+        let initialDraft = try engine.textDraft(session: session)
+        #expect(initialDraft?.origin == start && initialDraft?.fontSize == 12)
+        #expect(initialDraft?.content == "")
+        #expect(throws: EngineFailure.busy) { try engine.export(session: session) }
+        let content = "中文 A😀\n换行"
+        try engine.commitText(session: session, content: content)
+        #expect(try engine.textDraft(session: session) == nil)
+        let unrotated = try engine.annotations(session: session)
+        #expect(unrotated.items.first?.kind == UInt32(KIKI_SHAPE_TEXT))
+        let frame = try vertices(unrotated, index: 0)
+        try #require(frame.count == 6)
+        let center = midpoint(frame[0], frame[2])
+        let centerInPoints = desktopPoint(center, unrotated.layout)
+        let turn = CGPoint(x: center.x - (frame[5].y - center.y), y: center.y + (frame[5].x - center.x))
+        try drag(engine, session, from: desktopPoint(frame[5], unrotated.layout),
+                 to: desktopPoint(turn, unrotated.layout))
+        let rotated = try engine.annotations(session: session)
+        let rotatedFrame = try vertices(rotated, index: 0)
+        try #require(rotatedFrame.count == 6)
+        #expect(abs(rotatedFrame[1].x - rotatedFrame[0].x) < 1)
+        #expect(midpoint(rotatedFrame[0], rotatedFrame[2]) == center)
+
+        try drag(engine, session, from: centerInPoints, to: centerInPoints)
+        let inside = try engine.textDraft(session: session)
+        #expect(inside?.content == content)
+        let horizontalOrigin = try #require(inside?.origin)
+        let beforeRotation = desktopPoint(frame[0], unrotated.layout)
+        #expect(abs(horizontalOrigin.x - beforeRotation.x - 5) < 0.02)
+        #expect(abs(horizontalOrigin.y - beforeRotation.y - 5) < 0.02)
+        #expect(try engine.annotations(session: session).items.isEmpty)
+        #expect(engine.cancelGesture(session: session))
+        #expect(try vertices(engine.annotations(session: session), index: 0) == rotatedFrame)
+
+        try drag(engine, session, from: centerInPoints, to: centerInPoints)
+        try engine.commitText(session: session, content: "重编后的文字😀\n新行")
+        let reedited = try vertices(engine.annotations(session: session), index: 0)
+        try #require(reedited.count == 6)
+        #expect(midpoint(reedited[0], reedited[2]) == center)
+        #expect(abs(reedited[1].x - reedited[0].x) < 1)
+        try engine.edit(session: session, action: KIKI_UNDO)
+        #expect(try vertices(engine.annotations(session: session), index: 0) == rotatedFrame)
+        try engine.edit(session: session, action: KIKI_REDO)
+        #expect(try vertices(engine.annotations(session: session), index: 0) == reedited)
+
+        let border = desktopPoint(midpoint(reedited[0], reedited[1]), unrotated.layout)
+        try drag(engine, session, from: border, to: CGPoint(x: border.x + 7, y: border.y + 9))
+        let moved = try vertices(engine.annotations(session: session), index: 0)
+        #expect(moved.count == reedited.count)
+        for (a, b) in zip(moved, reedited) {
+            #expect(abs(a.x - b.x - 14) < 0.02 && abs(a.y - b.y - 18) < 0.02)
+        }
+    }
+
+    @Test func textLimitCountsSurrogatePairsAndWindowsLineBreaksWithoutLosingDraft() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 100, y: 100))
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let start = CGPoint(x: -60, y: 30)
+        try drag(engine, session, from: start, to: start)
+        let prefix = String(repeating: "🙂", count: 8190)
+        let limit = prefix + "\r\n中A"
+        #expect(throws: EngineFailure.tooLarge) { try engine.commitText(session: session, content: limit + "字") }
+        #expect(try engine.textDraft(session: session)?.origin == start)
+        try engine.commitText(session: session, content: limit)
+        #expect(try engine.annotations(session: session).items.count == 1)
+        let interior = CGPoint(x: -55, y: 35)
+        try drag(engine, session, from: interior, to: interior)
+        #expect(try engine.textDraft(session: session)?.content == prefix + "\n中A")
+        #expect(throws: EngineFailure.tooLarge) { try engine.commitText(session: session, content: limit + "🙂") }
+        #expect(try engine.textDraft(session: session)?.content == prefix + "\n中A")
+        #expect(engine.cancelGesture(session: session))
+        #expect(try engine.annotations(session: session).items.count == 1)
+    }
+
+    @Test func exportedTextUsesNativeGlyphsAndLeavesPhysicalGapAndEditControlsOut() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture(withGap: true)
+        _ = try engine.takeDesktop(session: session)
+        try drag(engine, session, from: CGPoint(x: -100, y: 0), to: CGPoint(x: 120, y: 100))
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let start = CGPoint(x: -45, y: 25)
+        try drag(engine, session, from: start, to: start)
+        let text = "中文跨屏成图测试文字\n😀"
+        try engine.commitText(session: session, content: text)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("中文文字.png")
+        try engine.export(session: session).encode().save(to: file.path)
+        let image = try decode(Data(contentsOf: file))
+        #expect(image.width == 440 && image.height == 200)
+        let red = { (r: UInt8, g: UInt8, b: UInt8, a: UInt8) in r > 230 && g < 90 && b < 100 && a == 255 }
+        #expect(try pixelCount(image, CGRect(x: 110, y: 50, width: 90, height: 27), where: red) > 40)
+        #expect(try pixelCount(image, CGRect(x: 240, y: 50, width: 100, height: 27), where: red) > 40)
+        #expect(try pixelCount(image, CGRect(x: 200, y: 35, width: 40, height: 88)) { _, _, _, a in a != 0 } == 0)
+        let emoji = CGRect(x: 110, y: 77, width: 30, height: 35)
+        #expect(try pixelCount(image, emoji) { r, g, _, a in r > 150 && g > 110 && a == 255 } > 15)
+
+        let snapshot = try engine.annotations(session: session)
+        let item = try #require(snapshot.items.first)
+        let preview = Canvas { context, _ in
+            context.withCGContext { snapshot.drawText(of: item, in: $0) }
+        }.frame(width: 440, height: 200)
+        let offscreen = try #require(ImageRenderer(content: preview).cgImage)
+        #expect(try pixelCount(offscreen, CGRect(x: 110, y: 50, width: 90, height: 27), where: red) > 40)
+        #expect(try pixelCount(offscreen, CGRect(x: 110, y: 125, width: 90, height: 50), where: red) == 0)
+
+        try engine.edit(session: session, action: KIKI_TEXT)
+        let other = directory.appendingPathComponent("无边框.png")
+        try engine.export(session: session).encode().save(to: other.path)
+        #expect(try Data(contentsOf: other) == Data(contentsOf: file))
+    }
+
+    private func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+    }
+
+    private func desktopPoint(_ point: CGPoint, _ layout: KikiRenderLayout) -> CGPoint {
+        CGPoint(x: layout.x + point.x / layout.sx, y: layout.y + point.y / layout.sy)
+    }
+
+    private func pixelCount(_ image: CGImage, _ area: CGRect,
+                            where matches: (UInt8, UInt8, UInt8, UInt8) -> Bool) throws -> Int {
+        let crop = try #require(image.cropping(to: area))
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        var bytes = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try #require(CGContext(data: buffer.baseAddress, width: crop.width, height: crop.height,
+                bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: sRGB,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        }
+        return stride(from: 0, to: bytes.count, by: 4).count { index in
+            matches(bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3])
+        }
     }
 
     private func drag(_ engine: RustEngineClient, _ session: UInt64, from start: CGPoint, to end: CGPoint) throws {
