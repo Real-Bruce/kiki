@@ -1091,6 +1091,142 @@ struct CaptureTests {
         #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
     }
 
+    @Test func toolbarKeepsIdentityOrderDividersAndHitRectsForAllToolCombinations() throws {
+        let tools: [CaptureAction] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker]
+        let fixed: [CaptureAction] = [.undo, .pin, .save, .copy, .cancel]
+        typealias Item = CaptureToolbarLayout.Item
+        for mask in 0..<128 {
+            var preferences = ScreenshotPreferences()
+            for (index, tool) in tools.enumerated() {
+                let enabled = (mask & (1 << index)) != 0
+                if let drawing = tool.drawingTool { preferences.set(drawing, enabled: enabled) }
+                else { preferences.pickerEnabled = enabled }
+            }
+            let enabled = tools.enumerated().filter { (mask & (1 << $0.offset)) != 0 }.map(\.element)
+            let actions = CaptureAction.toolbar(for: preferences)
+            #expect(actions == enabled + fixed, "工具组合 \(mask)")
+            let separateUtilities = !enabled.filter { $0 != .picker }.isEmpty
+            let groupGaps = separateUtilities ? 3 : 2
+            let naturalWidth = CGFloat(actions.count * 35 + (actions.count - 1) * 2 + groupGaps * 7 + 12)
+            for width in [CGFloat(800), naturalWidth, naturalWidth - 1, 370, 240, 160, 75, 40] {
+                let layout = CaptureToolbarLayout(actions: actions, width: width)
+                let overflows = !enabled.isEmpty && width < naturalWidth
+                let expected = overflows ? [.more] + fixed.map(Item.action) : actions.map(Item.action)
+                #expect(layout.buttons.map(\.id) == expected, "工具组合 \(mask)，宽度 \(width)")
+                #expect(layout.overflow == (overflows ? enabled : []))
+                #expect(layout.size.width <= width)
+                if width >= naturalWidth {
+                    #expect(layout.size == CGSize(width: naturalWidth, height: 42))
+                    #expect(layout.dividers.count == groupGaps)
+                }
+                if overflows, width >= 253 { #expect(layout.dividers.count == 3) }
+                let bar = CGRect(origin: .zero, size: layout.size)
+                for (index, button) in layout.buttons.enumerated() {
+                    #expect(bar.contains(button.rect))
+                    #expect(button.rect.height == 32)
+                    if width >= 47 { #expect(button.rect.width == 35) }
+                    #expect(layout.buttons.dropFirst(index + 1).allSatisfy { !$0.rect.intersects(button.rect) })
+                }
+                for divider in layout.dividers {
+                    #expect(bar.contains(divider))
+                    #expect(layout.buttons.allSatisfy { !$0.rect.intersects(divider) })
+                    #expect(layout.buttons.contains { $0.rect.maxX < divider.minX && $0.rect.midY == divider.midY })
+                    #expect(layout.buttons.contains { $0.rect.minX > divider.maxX && $0.rect.midY == divider.midY })
+                }
+            }
+        }
+    }
+
+    @Test func toolbarAndOverflowStayInTheSafeAreaOfTheActiveDisplay() throws {
+        let safe = CGRect(x: 40, y: 25, width: 290, height: 210)
+        let actions = CaptureAction.toolbarTools + CaptureAction.fixedToolbarActions
+        let layout = CaptureToolbarLayout(actions: actions, width: safe.width)
+        for origin in [CGPoint(x: 42, y: 28), CGPoint(x: 275, y: 170), CGPoint(x: 1, y: 1)] {
+            let selection = CGRect(origin: origin, size: CGSize(width: 56, height: 64))
+            let bar = CaptureToolbarLayout.placed(around: selection, in: safe, width: layout.size.width, height: 76)
+            #expect(safe.contains(bar))
+            let menu = try #require(layout.menuFrame(aboveOrBelow: bar, in: safe))
+            #expect(safe.contains(menu))
+            #expect(!menu.intersects(bar))
+            #expect(menu.height >= 40 && menu.height <= 232)
+        }
+        let top = CGRect(x: 85, y: 30, width: 75, height: 30)
+        let bottom = CGRect(x: 240, y: 190, width: 85, height: 34)
+        let size = CGSize(width: 255, height: 76)
+        #expect(CaptureToolbarLayout.placed(around: top, in: safe, width: size.width, height: size.height)
+            .minY == top.maxY + 10)
+        #expect(CaptureToolbarLayout.placed(around: bottom, in: safe, width: size.width, height: size.height)
+            .maxY == bottom.minY - 10)
+        for y in [-100, 400] {
+            let outside = CGRect(x: 85, y: y, width: 75, height: 30)
+            #expect(safe.contains(CaptureToolbarLayout.placed(around: outside, in: safe,
+                                                               width: size.width, height: size.height)))
+        }
+    }
+
+    @Test func toolbarOverflowRoutesKeysAndKeepsUndoAndFixedActionsAvailable() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        var preferences = ScreenshotPreferences()
+        preferences.pickerEnabled = true
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: preferences, outputTasks: OutputTasks())
+        let layout = CaptureToolbarLayout(actions: model.toolbarActions, width: 270)
+        model.toggleMoreTools(layout.overflow)
+        #expect(model.moreTools == nil)
+        model.perform(.fullScreen)
+        #expect(!model.isToolbarActionEnabled(.undo))
+        #expect(CaptureAction.fixedToolbarActions.dropFirst().allSatisfy(model.isToolbarActionEnabled))
+
+        var closed = false
+        model.onClose = { closed = true }
+        model.toggleMoreTools(layout.overflow)
+        #expect(model.moreTools?.highlighted == .rectangle)
+        #expect(CaptureOverflowMenu.Key(code: 36, modifiers: .command) == nil)
+        let previous = try #require(CaptureOverflowMenu.Key(code: 48, modifiers: .shift))
+        #expect(model.handleMoreToolsKey(previous, isRepeat: false))
+        #expect(model.moreTools?.highlighted == .picker)
+        #expect(model.handleMoreToolsKey(.choose, isRepeat: true))
+        #expect(model.moreTools?.highlighted == .picker && !model.hasPickerTool)
+        #expect(model.handleMoreToolsKey(.choose, isRepeat: false))
+        #expect(model.moreTools == nil && model.hasPickerTool)
+        #expect(!model.handleMoreToolsKey(.choose, isRepeat: false))
+        model.toggleMoreTools(layout.overflow)
+        #expect(model.moreTools?.highlighted == .picker)
+        #expect(model.handleMoreToolsKey(.dismiss, isRepeat: false))
+        #expect(!closed && model.moreTools == nil && model.hasPickerTool)
+
+        model.perform(.rectangle)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 20, y: 20))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 60, y: 45))
+        #expect(model.isToolbarActionEnabled(.undo) && model.annotations?.items.count == 1)
+        model.toggleMoreTools(layout.overflow)
+        model.perform(.undo)
+        #expect(model.moreTools == nil && model.annotations?.items.isEmpty == true)
+        model.toggleMoreTools(layout.overflow)
+        model.perform(.cancel)
+        #expect(closed && model.moreTools == nil)
+    }
+
+    @Test func compactToolbarRendersOffscreenInBothThemes() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        let frame = try #require(frames.first)
+        let image = try #require(frame.makeImage())
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: frame.displayID, outputTasks: OutputTasks())
+        let layout = CaptureToolbarLayout(actions: model.toolbarActions, width: 260)
+        let editor = CaptureEditor(model: model, image: image, frame: frame, safeArea: frame.bounds)
+        for scheme in [ColorScheme.light, .dark] {
+            let renderer = ImageRenderer(content: editor.toolbarView(layout).environment(\.colorScheme, scheme))
+            let bitmap = try #require(renderer.cgImage)
+            #expect(bitmap.width == Int(layout.size.width) && bitmap.height == Int(layout.size.height))
+        }
+    }
+
     @Test func pickerCopiesFrozenColorsAcrossFormatsAndRetriesWithoutClosingTheEditor() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture(width: 100, height: 90)

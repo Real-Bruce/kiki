@@ -176,7 +176,7 @@ struct KikiSettings: View {
                 .accessibilityLabel("截图工具条与工具开关")
                 .accessibilityValue(windowState.toolsExpanded ? "已展开" : "已收起")
                 if windowState.toolsExpanded {
-                    ForEach(CaptureAction.toolbar.filter { $0.drawingTool != nil }, id: \.self) { action in
+                    ForEach(CaptureAction.toolbarTools, id: \.self) { action in
                         if let tool = action.drawingTool {
                             Toggle(isOn: Binding(
                                 get: { preferences.values.screenshot.includes(tool) },
@@ -389,22 +389,28 @@ private struct ToolbarPreview: View {
     let preferences: ScreenshotPreferences
 
     var body: some View {
-        let actions = CaptureAction.toolbar(for: preferences)
-        HStack(spacing: 3) {
-            ForEach(actions, id: \.self) { action in
-                if CaptureAction.hasDivider(before: action, in: actions) {
-                    Divider().frame(height: 13).padding(.horizontal, 2)
+        GeometryReader { bounds in
+            let layout = CaptureToolbarLayout(actions: CaptureAction.toolbar(for: preferences),
+                                              width: bounds.size.width, buttonSize: CGSize(width: 25, height: 24),
+                                              padding: CGSize(width: 4, height: 4))
+            CaptureToolbarStrip(layout: layout) { button in
+                Group {
+                    switch button.id {
+                    case .action(let action):
+                        CaptureActionIcon(action: action)
+                            .foregroundStyle(action == .undo ? .secondary : .primary)
+                    case .more:
+                        Image(systemName: "ellipsis")
+                    }
                 }
-                CaptureActionIcon(action: action)
-                    .font(.system(size: 12))
-                    .foregroundStyle(action == .undo ? .secondary : .primary)
-                    .frame(width: 25, height: 24)
-                    .accessibilityHidden(true)
+                .font(.system(size: 12))
             }
+            .background(.regularMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+            .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
         }
-        .padding(4)
-        .background(.regularMaterial, in: Capsule())
-        .overlay { Capsule().strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+        .frame(height: 32)
+        .accessibilityElement(children: .ignore)
     }
 }
 

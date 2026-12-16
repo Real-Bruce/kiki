@@ -92,6 +92,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     func applicationDidResignActive(_ notification: Notification) {
         editor?.moveSelection = false
         editor?.pickerShiftChanged(false)
+        editor?.dismissMoreTools()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -236,6 +237,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             }
             overlay.onSpace = { [weak model] active in model?.moveSelection = active }
             overlay.onShift = { [weak model] active in model?.pickerShiftChanged(active) }
+            overlay.onMoreToolsKey = { [weak model] key, repeatPress in
+                model?.handleMoreToolsKey(key, isRepeat: repeatPress) == true
+            }
             overlay.isEditingText = { [weak model] in model?.textDraft != nil }
             overlay.allowsTextFocus = { [weak model] in model?.controlDisplay == frame.displayID }
             overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
@@ -395,12 +399,16 @@ private final class FreezeWindow: NSWindow {
     var onAction: ((CaptureAction) -> Void)?
     var onSpace: ((Bool) -> Void)?
     var onShift: ((Bool) -> Void)?
+    var onMoreToolsKey: ((CaptureOverflowMenu.Key, Bool) -> Bool)?
     var isEditingText: (() -> Bool)?
     var allowsTextFocus: (() -> Bool)?
     override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .flagsChanged { onShift?(event.modifierFlags.contains(.shift)) }
+        if event.type == .keyDown,
+           let key = CaptureOverflowMenu.Key(code: event.keyCode, modifiers: event.modifierFlags),
+           onMoreToolsKey?(key, event.isARepeat) == true { return }
         super.sendEvent(event)
     }
 

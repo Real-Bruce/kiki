@@ -346,8 +346,6 @@ struct PreferencesTests {
         let actions = CaptureAction.toolbar(for: reopened.values.screenshot)
         #expect(actions == [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker, .undo, .pin, .save, .copy, .cancel])
         #expect(reopened.values.screenshot.pickerEnabled)
-        #expect(CaptureAction.hasDivider(before: .picker, in: actions))
-        #expect(!CaptureAction.hasDivider(before: .undo, in: actions))
         reopened.resetScreenshot()
         #expect(reopened.values.screenshot.sequenceSize == 28)
         #expect(!reopened.values.screenshot.includes(.sequence))

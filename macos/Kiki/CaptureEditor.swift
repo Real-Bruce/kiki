@@ -2,21 +2,26 @@ import AppKit
 import KikiRust
 import SwiftUI
 
-enum CaptureAction {
+enum CaptureAction: Hashable {
     case rectangle, arrow, pen, text, mosaic, sequence, picker, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker, .undo, .pin, .save, .copy, .cancel]
+    static let toolbarTools: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker]
+    static let fixedToolbarActions: [Self] = [.undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
-        toolbar.filter { $0 == .picker ? preferences.pickerEnabled : $0.drawingTool.map(preferences.includes) ?? true }
+        toolbarTools.filter {
+            $0 == .picker ? preferences.pickerEnabled : $0.drawingTool.map(preferences.includes) == true
+        } + fixedToolbarActions
     }
 
-    static func hasDivider(before action: Self, in actions: [Self]) -> Bool {
-        guard action != actions.first else { return false }
-        switch action {
-        case .picker, .pin, .cancel: return true
-        case .undo: return !actions.contains(.picker)
-        default: return false
+    fileprivate enum ToolbarGroup { case drawing, utility, output, dismiss }
+
+    fileprivate var toolbarGroup: ToolbarGroup {
+        switch self {
+        case .picker, .undo: return .utility
+        case .pin, .save, .copy: return .output
+        case .cancel: return .dismiss
+        default: return .drawing
         }
     }
 
@@ -99,6 +104,186 @@ enum CaptureAction {
         case (.command, "z"): return .undo
         case ([.command, .shift], "z"): return .redo
         default: return nil
+        }
+    }
+}
+
+struct CaptureToolbarLayout {
+    enum Item: Hashable {
+        case action(CaptureAction), more
+
+        fileprivate var group: CaptureAction.ToolbarGroup {
+            switch self {
+            case .action(let action): return action.toolbarGroup
+            case .more: return .drawing
+            }
+        }
+    }
+
+    struct ButtonFrame: Identifiable {
+        let id: Item
+        let rect: CGRect
+    }
+
+    let buttons: [ButtonFrame]
+    let dividers: [CGRect]
+    let overflow: [CaptureAction]
+    let size: CGSize
+
+    init(actions: [CaptureAction], width: CGFloat, buttonSize: CGSize = CGSize(width: 35, height: 32),
+         padding: CGSize = CGSize(width: 6, height: 5)) {
+        let width = max(1, width)
+        let inset = min(padding.width, max(0, (width - 1) / 2))
+        let rowLimit = width - 2 * inset
+        let buttonWidth = min(buttonSize.width, rowLimit)
+        let items = actions.map(Item.action)
+        var naturalWidth = buttonSize.width * CGFloat(items.count)
+        for (previous, next) in zip(items, items.dropFirst()) {
+            naturalWidth += Self.gap(from: previous, to: next)
+        }
+        let optional = actions.filter(CaptureAction.toolbarTools.contains)
+        overflow = naturalWidth > rowLimit ? optional : []
+        let visible = overflow.isEmpty ? items : [.more] + CaptureAction.fixedToolbarActions.map(Item.action)
+
+        var rows: [[ButtonFrame]] = []
+        var row: [ButtonFrame] = []
+        var x: CGFloat = 0
+        for item in visible {
+            if let previous = row.last {
+                x = previous.rect.maxX + Self.gap(from: previous.id, to: item)
+                if x + buttonWidth > rowLimit {
+                    rows.append(row)
+                    row = []
+                    x = 0
+                }
+            }
+            row.append(ButtonFrame(id: item, rect: CGRect(x: x, y: 0, width: buttonWidth, height: buttonSize.height)))
+        }
+        rows.append(row)
+
+        let contentWidth = rows.compactMap { $0.last?.rect.maxX }.max() ?? 0
+        var buttons: [ButtonFrame] = []
+        var dividers: [CGRect] = []
+        for (index, row) in rows.enumerated() {
+            guard let last = row.last else { continue }
+            let x = inset + (contentWidth - last.rect.maxX) / 2
+            let y = padding.height + CGFloat(index) * (buttonSize.height + 4)
+            let positioned = row.map { ButtonFrame(id: $0.id, rect: $0.rect.offsetBy(dx: x, dy: y)) }
+            buttons += positioned
+            for (previous, next) in zip(positioned, positioned.dropFirst()) where previous.id.group != next.id.group {
+                dividers.append(CGRect(x: (previous.rect.maxX + next.rect.minX - 1) / 2,
+                                       y: y + buttonSize.height * 0.22, width: 1, height: buttonSize.height * 0.56))
+            }
+        }
+        self.buttons = buttons
+        self.dividers = dividers
+        size = CGSize(width: contentWidth + 2 * inset,
+                      height: buttonSize.height * CGFloat(rows.count) + 4 * CGFloat(rows.count - 1) + 2 * padding.height)
+    }
+
+    private static func gap(from previous: Item, to next: Item) -> CGFloat {
+        previous.group == next.group ? 2 : 9
+    }
+
+    static func placed(around selection: CGRect, in safeArea: CGRect, width: CGFloat, height: CGFloat) -> CGRect {
+        let gap: CGFloat = 10
+        let x = min(max(selection.midX - width / 2, safeArea.minX), safeArea.maxX - width)
+        let below = max(safeArea.minY, selection.maxY + gap)
+        let above = min(safeArea.maxY, selection.minY - gap) - height
+        let y = below + height <= safeArea.maxY ? below : above >= safeArea.minY
+            ? above : max(safeArea.minY, safeArea.maxY - height - gap)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    func menuFrame(aboveOrBelow toolbar: CGRect, in safeArea: CGRect) -> CGRect? {
+        guard !overflow.isEmpty, let more = buttons.first(where: { $0.id == .more }) else { return nil }
+        let width = min(160, safeArea.width)
+        let anchorX = toolbar.midX - size.width / 2 + more.rect.midX
+        let x = min(max(safeArea.minX, anchorX - width / 2), safeArea.maxX - width)
+        let preferredHeight = CGFloat(32 * overflow.count + 8)
+        let below = toolbar.maxY + 5
+        let above = toolbar.minY - 5
+        let aboveSpace = above - safeArea.minY
+        let belowSpace = safeArea.maxY - below
+        if belowSpace >= preferredHeight || belowSpace >= aboveSpace && belowSpace >= 40 {
+            return CGRect(x: x, y: below, width: width, height: min(preferredHeight, belowSpace))
+        }
+        if aboveSpace >= 40 {
+            let height = min(preferredHeight, aboveSpace)
+            return CGRect(x: x, y: above - height, width: width, height: height)
+        }
+        return CGRect(x: x, y: safeArea.minY, width: width, height: min(preferredHeight, safeArea.height))
+    }
+}
+
+struct CaptureToolbarStrip<Content: View>: View {
+    let layout: CaptureToolbarLayout
+    @ViewBuilder let content: (CaptureToolbarLayout.ButtonFrame) -> Content
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(layout.dividers.indices, id: \.self) { index in
+                let rect = layout.dividers[index]
+                Rectangle().fill(.separator)
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            ForEach(layout.buttons) { button in
+                content(button)
+                    .frame(width: button.rect.width, height: button.rect.height)
+                    .position(x: button.rect.midX, y: button.rect.midY)
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
+    }
+}
+
+struct CaptureOverflowMenu {
+    enum Key {
+        case previous, next, first, last, choose, dismiss
+
+        init?(code: UInt16, modifiers: NSEvent.ModifierFlags) {
+            let modifiers = modifiers.intersection([.command, .control, .option, .shift])
+            if code == 48 {
+                switch modifiers {
+                case []: self = .next
+                case .shift: self = .previous
+                default: return nil
+                }
+                return
+            }
+            guard modifiers.isEmpty else { return nil }
+            switch code {
+            case 126: self = .previous
+            case 125: self = .next
+            case 115: self = .first
+            case 119: self = .last
+            case 36, 49, 76: self = .choose
+            case 53: self = .dismiss
+            default: return nil
+            }
+        }
+    }
+
+    let actions: [CaptureAction]
+    private(set) var index: Int
+    var highlighted: CaptureAction { actions[index] }
+
+    init?(actions: [CaptureAction], selected: CaptureAction?) {
+        guard !actions.isEmpty else { return nil }
+        self.actions = actions
+        index = selected.flatMap { actions.firstIndex(of: $0) } ?? 0
+    }
+
+    mutating func move(_ key: Key) {
+        switch key {
+        case .previous: index = index > 0 ? index - 1 : actions.count - 1
+        case .next: index = (index + 1) % actions.count
+        case .first: index = 0
+        case .last: index = actions.count - 1
+        case .choose, .dismiss: break
         }
     }
 }
@@ -196,6 +381,7 @@ final class CaptureEditorModel: ObservableObject {
     @Published private(set) var pickerReadout: PickerReadout?
     @Published private(set) var pickerFormat = PickerFormat.hex
     @Published private(set) var pickerNotice: String?
+    @Published private(set) var moreTools: CaptureOverflowMenu?
     @Published private(set) var busy = false {
         didSet { onBusyChange?(busy) }
     }
@@ -329,7 +515,7 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func hover(at point: CGPoint?, display: UInt32) {
-        guard !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        guard !busy, moreTools == nil, flags & KIKI_DRAG_ACTIVE == 0 else { return }
         if hasPickerTool, selection != nil {
             if let point {
                 let sample = try? engine.pickSample(session: session, at: point)
@@ -580,8 +766,46 @@ final class CaptureEditorModel: ObservableObject {
         }
     }
 
+    func isToolbarActionEnabled(_ action: CaptureAction) -> Bool {
+        !busy && (action != .undo || textDraft != nil || flags & KIKI_CAN_UNDO != 0)
+    }
+
+    func isToolSelected(_ action: CaptureAction) -> Bool { flags & action.toolFlag != 0 }
+
+    func toggleMoreTools(_ actions: [CaptureAction]) {
+        if dismissMoreTools() { return }
+        guard !busy, selection != nil, flags & KIKI_DRAG_ACTIVE == 0, finishTextEditing() else { return }
+        let available = actions.filter { toolbarActions.contains($0) && CaptureAction.toolbarTools.contains($0) }
+        moreTools = CaptureOverflowMenu(actions: available, selected: available.first(where: isToolSelected))
+        pickerReadout = nil
+        pickerNotice = nil
+        moveSelection = false
+    }
+
+    @discardableResult
+    func dismissMoreTools() -> Bool {
+        guard moreTools != nil else { return false }
+        moreTools = nil
+        return true
+    }
+
+    func handleMoreToolsKey(_ key: CaptureOverflowMenu.Key, isRepeat: Bool) -> Bool {
+        guard var menu = moreTools else { return false }
+        switch key {
+        case .choose:
+            if !isRepeat { perform(menu.highlighted) }
+        case .dismiss:
+            if !isRepeat { dismissMoreTools() }
+        default:
+            menu.move(key)
+            moreTools = menu
+        }
+        return true
+    }
+
     func perform(_ action: CaptureAction, display: UInt32? = nil) {
         guard !busy else { return }
+        dismissMoreTools()
         if action == .cancel {
             if !cancelGesture() { onClose?() }
             return
@@ -723,12 +947,45 @@ struct CaptureEditor: View {
         Color.kikiAccent(colorScheme)
     }
 
+    private var toolbarLayout: CaptureToolbarLayout {
+        CaptureToolbarLayout(actions: model.toolbarActions, width: safeArea.width)
+    }
+
+    private var parameterWidth: CGFloat {
+        guard model.hasSizeParameter else { return 0 }
+        let preferred: CGFloat
+        if model.sizeParameter.usesPalette { preferred = 372 }
+        else if model.sizeParameter == .sequence { preferred = 330 }
+        else { preferred = 240 }
+        return min(safeArea.width, preferred)
+    }
+
+    private var stacksParameters: Bool {
+        (model.sizeParameter.usesPalette && parameterWidth < 310)
+            || (model.sizeParameter == .sequence && parameterWidth < 240)
+    }
+
+    private var paletteColumns: Int {
+        min(8, max(1, Int((parameterWidth - 16) / 21)))
+    }
+
+    private var parameterHeight: CGFloat {
+        guard model.hasSizeParameter else { return 0 }
+        guard stacksParameters else { return 29 }
+        if !model.sizeParameter.usesPalette { return 43 }
+        let rows = (8 + paletteColumns - 1) / paletteColumns
+        return CGFloat(23 + 24 * rows)
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             canvas(colorScheme: colorScheme)
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
-                canBeginDrag: { !model.hasPickerTool || activeToolbarBounds?.contains($0) != true },
+                canBeginDrag: { point in
+                    if model.dismissMoreTools() { return false }
+                    return !model.hasPickerTool || activeToolbarBounds?.contains(point) != true
+                },
                 onHover: { point in
                     let overToolbar = model.hasPickerTool && point.map {
                         activeToolbarBounds?.contains($0) == true
@@ -743,7 +1000,8 @@ struct CaptureEditor: View {
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
                 let bounds = localRect(selection.intersection(frame.bounds))
-                let toolbar = toolbarFrame(around: bounds)
+                let layout = toolbarLayout
+                let toolbar = toolbarFrame(around: bounds, layout: layout)
                 let labelY = max(safeArea.minY + 4, bounds.minY - 29)
                 let size = "\(model.layout.width) × \(model.layout.height) px"
                 let drawing = model.flags & KIKI_ANNOTATION_DRAG != 0 && model.hasStrokeTool
@@ -760,11 +1018,15 @@ struct CaptureEditor: View {
                 }
                 if model.flags & KIKI_DRAG_ACTIVE == 0 {
                     VStack(spacing: 5) {
-                        toolbarView
+                        toolbarView(layout)
                         if model.hasSizeParameter { annotationParameters }
                     }
                     .frame(width: toolbar.width, height: toolbar.height)
                     .position(x: toolbar.midX, y: toolbar.midY)
+                    if let menu = model.moreTools,
+                       let menuFrame = layout.menuFrame(aboveOrBelow: toolbar, in: safeArea) {
+                        moreToolsView(menu, in: menuFrame)
+                    }
                 }
                 if let message = model.outputMessage ?? (model.flags & KIKI_PEN_LIMIT != 0
                     ? "本笔已达到采样上限，可松开后分段绘制。" : nil) {
@@ -789,7 +1051,7 @@ struct CaptureEditor: View {
     private var activeToolbarBounds: CGRect? {
         guard model.controlDisplay == frame.displayID, model.flags & KIKI_DRAG_ACTIVE == 0,
               let selection = model.selection, selection.intersects(frame.bounds) else { return nil }
-        return toolbarFrame(around: localRect(selection.intersection(frame.bounds)))
+        return toolbarFrame(around: localRect(selection.intersection(frame.bounds)), layout: toolbarLayout)
     }
 
     private func pickerBubble(_ readout: PickerReadout) -> some View {
@@ -898,56 +1160,138 @@ struct CaptureEditor: View {
             .offset(x: x, y: y)
     }
 
-    private var toolbarView: some View {
-        let count = model.toolbarActions.count
-        let decorations = toolbarDecorations
-        let buttonWidth = min(35, max(20, (safeArea.width - decorations) / CGFloat(count)))
-        return HStack(spacing: 2) {
-            ForEach(model.toolbarActions, id: \.self) { action in
-                if CaptureAction.hasDivider(before: action, in: model.toolbarActions) {
-                    Divider().frame(height: 18).padding(.horizontal, 2)
-                }
-                Button { model.perform(action) } label: {
-                    CaptureActionIcon(action: action)
-                        .frame(width: buttonWidth, height: 32)
-                        .contentShape(Rectangle())
-                        .background {
-                            if model.flags & action.toolFlag != 0 {
-                                RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.22))
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .disabled(model.busy || (action == .undo && model.textDraft == nil && model.flags & KIKI_CAN_UNDO == 0))
-                .accessibilityLabel(action.label)
-                .accessibilityAddTraits(model.flags & action.toolFlag != 0 ? .isSelected : [])
-                .help(action.label)
-            }
+    func toolbarView(_ layout: CaptureToolbarLayout) -> some View {
+        CaptureToolbarStrip(layout: layout) { button in
+            toolbarButton(button, overflow: layout.overflow)
         }
-        .padding(.horizontal, 6).padding(.vertical, 5)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
         .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 
+    private func toolbarButton(_ button: CaptureToolbarLayout.ButtonFrame, overflow: [CaptureAction]) -> some View {
+        let action: CaptureAction?
+        switch button.id {
+        case .action(let value): action = value
+        case .more: action = nil
+        }
+        let selected = action.map(model.isToolSelected) ?? overflow.contains(where: model.isToolSelected)
+        let highlighted = selected || (action == nil && model.moreTools != nil)
+        let label = action?.label ?? "更多"
+        return Button {
+            if let action { model.perform(action) }
+            else { model.toggleMoreTools(overflow) }
+        } label: {
+            Group {
+                if let action { CaptureActionIcon(action: action) }
+                else { Image(systemName: "ellipsis") }
+            }
+            .frame(width: button.rect.width, height: button.rect.height)
+            .background {
+                if highlighted { RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.22)) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onKeyPress(.return) {
+            guard action == nil, !model.busy else { return .ignored }
+            model.toggleMoreTools(overflow)
+            return .handled
+        }
+        .disabled(action.map(model.isToolbarActionEnabled) == false || model.busy)
+        .accessibilityLabel(label)
+        .accessibilityValue(action == nil ? (model.moreTools == nil ? "已折叠" : "已展开") : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(label)
+    }
+
+    private func moreToolsView(_ menu: CaptureOverflowMenu, in bounds: CGRect) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(menu.actions, id: \.self) { action in
+                        let selected = model.isToolSelected(action)
+                        Button { model.perform(action) } label: {
+                            HStack(spacing: 8) {
+                                CaptureActionIcon(action: action).frame(width: 18)
+                                Text(action.label).lineLimit(1)
+                                Spacer(minLength: 0)
+                                if selected { Image(systemName: "checkmark").font(.caption) }
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 32)
+                            .background {
+                                if action == menu.highlighted {
+                                    RoundedRectangle(cornerRadius: 6).fill(accent.opacity(0.22))
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!model.isToolbarActionEnabled(action))
+                        .accessibilityLabel(action.label)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .id(action)
+                    }
+                }.padding(4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: menu.highlighted, initial: true) { _, action in scroll.scrollTo(action) }
+        }
+        .frame(width: bounds.width, height: bounds.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.15)).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+        .position(x: bounds.midX, y: bounds.midY)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("更多截图工具")
+    }
+
     private var annotationParameters: some View {
         let parameter = model.sizeParameter
+        return Group {
+            if stacksParameters {
+                VStack(spacing: 0) {
+                    parameterDetail(parameter)
+                    parameterSlider(parameter)
+                }
+            } else {
+                HStack(spacing: 7) {
+                    parameterDetail(parameter)
+                    if parameter.usesPalette { Divider().frame(height: 15) }
+                    parameterSlider(parameter)
+                }
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(width: parameterWidth, height: parameterHeight)
+        .disabled(model.busy)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+    }
+
+    @ViewBuilder
+    private func parameterDetail(_ parameter: AnnotationSize) -> some View {
+        if parameter.usesPalette {
+            AnnotationPalette(selection: model.annotationColor, columns: stacksParameters ? paletteColumns : 8,
+                              onSelect: model.setAnnotationColor)
+        } else if parameter == .sequence {
+            Text("下一编号 \(model.nextSequence)")
+                .font(.caption.monospacedDigit())
+                .lineLimit(1)
+        }
+    }
+
+    private func parameterSlider(_ parameter: AnnotationSize) -> some View {
         let label = parameter.label
         let size = model.parameterValue
         let binding = Binding(get: { Double(model.parameterValue) }, set: {
             model.setParameterValue(parameter.roundedValue($0))
         })
         return HStack(spacing: 7) {
-            if parameter.usesPalette {
-                AnnotationPalette(selection: model.annotationColor, onSelect: model.setAnnotationColor)
-                Divider().frame(height: 15)
-            }
-            if parameter == .sequence {
-                Text("下一编号 \(model.nextSequence)")
-                    .font(.caption.monospacedDigit())
-            }
             Text(label)
-                .font(.caption)
+                .font(.caption).lineLimit(1)
                 .accessibilityHidden(true)
             // Round the binding to preserve integer sizes with a tick-free track.
             Slider(
@@ -960,41 +1304,21 @@ struct CaptureEditor: View {
             )
             .controlSize(.small)
             .tint(accent)
-            .frame(maxWidth: parameter.usesPalette ? .infinity : 150)
+            .frame(maxWidth: .infinity)
             .accessibilityLabel(label)
             .accessibilityValue("\(size) 像素")
             Text("\(size) px")
-                .font(.caption.monospacedDigit())
-                .frame(width: parameter == .text || parameter == .sequence ? 42 : 36, alignment: .trailing)
+                .font(.caption.monospacedDigit()).lineLimit(1)
+                .frame(width: min(parameter == .text || parameter == .sequence ? 42 : 36, parameterWidth / 4),
+                       alignment: .trailing)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 9)
-        .frame(height: 29)
-        .disabled(model.busy)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        .frame(height: 23)
     }
 
-    private func toolbarFrame(around rect: CGRect) -> CGRect {
-        let controlsWidth = CGFloat(model.toolbarActions.count * 35) + toolbarDecorations
-        let parameterWidth: CGFloat = model.hasSizeParameter && model.sizeParameter.usesPalette ? 372 : 0
-        let width = min(safeArea.width, max(parameterWidth, controlsWidth))
-        let height: CGFloat = model.hasSizeParameter ? 76 : 42
-        let gap: CGFloat = 10
-        let x = max(safeArea.minX, min(safeArea.maxX - width, rect.midX - width / 2))
-        let below = rect.maxY + gap
-        let above = rect.minY - gap - height
-        let y = below + height <= safeArea.maxY ? below : above >= safeArea.minY
-            ? above : max(safeArea.minY, safeArea.maxY - height - gap)
-        return CGRect(x: x, y: y, width: width, height: height)
-    }
-
-    private var toolbarDecorations: CGFloat {
-        let dividers = model.toolbarActions.filter {
-            CaptureAction.hasDivider(before: $0, in: model.toolbarActions)
-        }.count
-        return CGFloat((model.toolbarActions.count - 1) * 2 + dividers * 7 + 14)
+    private func toolbarFrame(around rect: CGRect, layout: CaptureToolbarLayout) -> CGRect {
+        CaptureToolbarLayout.placed(around: rect, in: safeArea, width: max(parameterWidth, layout.size.width),
+                                    height: layout.size.height + (model.hasSizeParameter ? 5 + parameterHeight : 0))
     }
 
     private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect, clippedTo path: Path, accent: Color) {
@@ -1145,6 +1469,7 @@ private extension KikiVertex {
 struct AnnotationPalette: View {
     @Environment(\.colorScheme) private var colorScheme
     let selection: UInt32
+    var columns = 8
     let onSelect: (UInt32) -> Void
 
     private static let swatches: [(rgb: UInt32, label: String)] = [
@@ -1153,7 +1478,7 @@ struct AnnotationPalette: View {
     ]
 
     var body: some View {
-        HStack(spacing: 2) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(19), spacing: 2), count: columns), spacing: 0) {
             ForEach(Self.swatches, id: \.rgb) { swatch in
                 let selected = selection == swatch.rgb
                 Button { onSelect(swatch.rgb) } label: {
@@ -1172,6 +1497,7 @@ struct AnnotationPalette: View {
                 .help(swatch.label)
             }
         }
+        .frame(width: CGFloat(columns * 21 - 2))
     }
 }
 
