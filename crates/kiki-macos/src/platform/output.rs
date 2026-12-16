@@ -161,12 +161,16 @@ impl Export {
             );
         }
         CGContext::clip(ctx);
-        for annotation in &self.annotations.items {
+        for (index, annotation) in self.annotations.items.iter().enumerate() {
             if matches!(annotation.kind, Kind::Mosaic) {
                 continue; // The background has already been pixelated.
             }
             if matches!(annotation.kind, Kind::Text) {
                 self.annotations.texts[annotation.text_index].draw(context)?;
+                continue;
+            }
+            if matches!(annotation.kind, Kind::Sequence) {
+                self.annotations.draw_sequence(index, context)?;
                 continue;
             }
             let vertices =

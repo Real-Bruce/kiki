@@ -25,6 +25,7 @@ pub(crate) struct CapturePreferences {
     pub rgb: u32,
     pub text_size: u16,
     pub mosaic_size: u16,
+    pub sequence_size: u16,
     pub rectangle_width: u8,
     pub arrow_width: u8,
     pub pen_width: u8,
@@ -104,13 +105,15 @@ impl Document {
         ];
         let (min_text, max_text) = CaptureParameter::TextSize.bounds();
         let (min_mosaic, max_mosaic) = CaptureParameter::MosaicSize.bounds();
-        if preferences.tools > 0b1_1111
+        let (min_sequence, max_sequence) = CaptureParameter::SequenceSize.bounds();
+        if preferences.tools > 0b11_1111
             || preferences.rgb > 0xFF_FF_FF
             || !widths
                 .iter()
                 .all(|width| (MIN_STROKE_WIDTH..=MAX_STROKE_WIDTH).contains(width))
             || !(min_text..=max_text).contains(&preferences.text_size)
             || !(min_mosaic..=max_mosaic).contains(&preferences.mosaic_size)
+            || !(min_sequence..=max_sequence).contains(&preferences.sequence_size)
         {
             return Err(Status::Invalid);
         }
@@ -123,6 +126,7 @@ impl Document {
         }
         self.editor.text_size = preferences.text_size;
         self.editor.mosaic_size = preferences.mosaic_size;
+        self.editor.sequence_size = preferences.sequence_size;
         self.tools = preferences.tools;
         self.editor.tool = Tool::Select;
         Ok(())
@@ -159,11 +163,18 @@ impl Document {
                 self.editor.finish_parameter_adjustment();
                 let radius = (5.0 * UNITS_PER_POINT) as i32;
                 let resize_selection = self.selection.resize_at(point, radius).is_some();
-                // At a shared edge the selected mosaic's grip can still be dragged.
+                let inside_selection = self
+                    .selection
+                    .rect
+                    .is_some_and(|rect| contains(rect, point));
+                // A mosaic grip or a visible number can be dragged at the selection edge.
                 if resize_selection
                     && !move_selection
-                    && self.editor.tool == Tool::Mosaic
-                    && let Some(hit @ ObjectHit::Handle(_, _)) = self.annotation_hit(point)?
+                    && (self.editor.tool == Tool::Mosaic
+                        || (self.editor.tool == Tool::Sequence && inside_selection))
+                    && let Some(hit) = self.annotation_hit(point)?
+                    && (self.editor.tool == Tool::Sequence
+                        || matches!(hit, ObjectHit::Handle(_, _)))
                 {
                     self.editor
                         .begin_at(point, Some(hit))
@@ -171,12 +182,10 @@ impl Document {
                     return Ok(());
                 }
                 if !move_selection
-                    && (self.stroke_tool() || matches!(self.editor.tool, Tool::Text | Tool::Mosaic))
+                    && (self.stroke_tool()
+                        || matches!(self.editor.tool, Tool::Text | Tool::Mosaic | Tool::Sequence))
                     && !resize_selection
-                    && self
-                        .selection
-                        .rect
-                        .is_some_and(|rect| contains(rect, point))
+                    && inside_selection
                 {
                     if self.editor.tool == Tool::Text {
                         match self.text_hit(point)? {
@@ -495,6 +504,10 @@ impl Document {
                     bounds: project_rect(*bounds, layout),
                     size: *size,
                 },
+                Shape::Sequence { center, diameter } => Shape::Sequence {
+                    center: layout.pixel(*center),
+                    diameter: *diameter,
+                },
                 Shape::Pen(points) => {
                     let mut pixels = Vec::new();
                     pixels
@@ -547,6 +560,7 @@ impl Document {
             7 => self.toggle_tool(Tool::Pen, 4)?,
             8 => self.toggle_tool(Tool::Text, 8)?,
             9 => self.toggle_tool(Tool::Mosaic, 16)?,
+            10 => self.toggle_tool(Tool::Sequence, 32)?,
             _ => return Err(Status::Invalid),
         }
         Ok(())
@@ -668,6 +682,22 @@ impl Document {
         Ok(())
     }
 
+    pub(crate) fn current_sequence_size(&self) -> u16 {
+        self.editor.current_sequence_size()
+    }
+
+    pub(crate) fn set_sequence_size(&mut self, size: u16) -> Result<(), Status> {
+        let (min, max) = CaptureParameter::SequenceSize.bounds();
+        if self.editor.tool != Tool::Sequence || !(min..=max).contains(&size) {
+            return Err(Status::Invalid);
+        }
+        if self.drag_in_progress() {
+            return Err(Status::Busy);
+        }
+        self.editor.set_sequence_size(size);
+        Ok(())
+    }
+
     pub(crate) fn annotation_color(&mut self, color: [u8; 3]) -> Result<(), Status> {
         if self.drag_in_progress() {
             return Err(Status::Busy);
@@ -704,6 +734,7 @@ impl Document {
             | (u32::from(self.editor.tool == Tool::Text) << 7)
             | (u32::from(self.text_draft.is_some()) << 8)
             | (u32::from(self.editor.tool == Tool::Mosaic) << 9)
+            | (u32::from(self.editor.tool == Tool::Sequence) << 10)
     }
 
     pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {

@@ -6,12 +6,13 @@ use kiki_core::{
     selection::{PixelPoint, Selection},
 };
 
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGContext;
 
 use crate::{
     desktop::{RenderLayout, UNITS_PER_POINT},
     engine::Status,
-    platform::text::TextLayout,
+    platform::text::{TextLayout, draw_centered_number},
 };
 
 #[repr(C)]
@@ -38,6 +39,7 @@ pub(crate) enum Kind {
     Pen = 3,
     Text = 4,
     Mosaic = 5,
+    Sequence = 6,
 }
 
 #[repr(C)]
@@ -48,6 +50,7 @@ pub(crate) struct Annotation {
     pub rgb: u32,
     pub kind: Kind,
     pub selected: u32,
+    pub number: u32,
     pub text_index: usize,
 }
 
@@ -57,6 +60,7 @@ pub(crate) struct Annotations {
     pub vertices: Vec<Vertex>,
     pub texts: Vec<TextDrawing>,
     pub mosaics: Vec<(PixelRect, u16)>,
+    pub sequence_count: u32,
 }
 
 pub(crate) struct TextDrawing {
@@ -168,6 +172,12 @@ impl Annotations {
                 }
                 Kind::Pen
             }
+            Shape::Sequence { center, .. } => {
+                self.reserve(1)?;
+                self.vertices.push(layout.pixel(*center).into());
+                self.sequence_count += 1;
+                Kind::Sequence
+            }
             Shape::Text {
                 bounds,
                 content,
@@ -213,21 +223,61 @@ impl Annotations {
                 });
                 Kind::Text
             }
-            _ => return Ok(()),
         };
         self.items.push(Annotation {
             first,
             count: self.vertices.len() - first,
             width: match object.shape {
                 Shape::Mosaic { size, .. } => f64::from(size),
+                Shape::Sequence { diameter, .. } => f64::from(diameter),
                 _ => f64::from(object.style.width),
             },
-            rgb: rgb(object.style.color),
+            rgb: if matches!(kind, Kind::Sequence) {
+                0xFF_3B_40
+            } else {
+                rgb(object.style.color)
+            },
             kind,
             selected: u32::from(selected),
+            number: if matches!(kind, Kind::Sequence) {
+                self.sequence_count
+            } else {
+                0
+            },
             text_index,
         });
         Ok(())
+    }
+
+    pub(crate) fn draw_sequence(&self, index: usize, context: &CGContext) -> Result<(), Status> {
+        let item = self
+            .items
+            .get(index)
+            .filter(|item| matches!(item.kind, Kind::Sequence))
+            .ok_or(Status::Invalid)?;
+        let center = self.vertices.get(item.first).ok_or(Status::Invalid)?;
+        let diameter = item.width;
+        let stroke = (diameter * 0.05).max(1.0);
+        let radius = (diameter - stroke) / 2.0;
+        let ctx = Some(context);
+        let [_, r, g, b] = item.rgb.to_be_bytes();
+        let [r, g, b] = [r, g, b].map(|value| f64::from(value) / 255.0);
+        CGContext::save_g_state(ctx);
+        CGContext::translate_ctm(ctx, center.x, center.y);
+        CGContext::set_rgb_stroke_color(ctx, r, g, b, 1.0);
+        CGContext::set_rgb_fill_color(ctx, r, g, b, 1.0);
+        CGContext::set_line_width(ctx, stroke);
+        CGContext::stroke_ellipse_in_rect(
+            ctx,
+            CGRect::new(
+                CGPoint::new(-radius, -radius),
+                CGSize::new(radius * 2.0, radius * 2.0),
+            ),
+        );
+        CGContext::scale_ctm(ctx, 1.0, -1.0);
+        let result = draw_centered_number(context, item.number, diameter);
+        CGContext::restore_g_state(ctx);
+        result
     }
 
     fn reserve(&mut self, count: usize) -> Result<(), Status> {

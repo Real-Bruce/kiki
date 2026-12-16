@@ -3,9 +3,9 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case rectangle, arrow, pen, text, mosaic, undo, pin, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, mosaic, sequence, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .undo, .pin, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
         toolbar.filter { $0.drawingTool.map(preferences.includes) ?? true }
@@ -18,6 +18,7 @@ enum CaptureAction {
         case .pen: return .pen
         case .text: return .text
         case .mosaic: return .mosaic
+        case .sequence: return .sequence
         default: return nil
         }
     }
@@ -29,6 +30,7 @@ enum CaptureAction {
         case .pen: return KIKI_PEN_ACTIVE
         case .text: return KIKI_TEXT_ACTIVE
         case .mosaic: return KIKI_MOSAIC_ACTIVE
+        case .sequence: return KIKI_SEQUENCE_ACTIVE
         default: return 0
         }
     }
@@ -40,6 +42,7 @@ enum CaptureAction {
         case .pen: return "画笔"
         case .text: return "文字"
         case .mosaic: return "马赛克"
+        case .sequence: return "编号"
         case .undo: return "撤销（⌘Z）"
         case .pin: return "贴图（⇧⌘P）"
         case .save: return "保存（⌘S）"
@@ -57,6 +60,7 @@ enum CaptureAction {
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
         case .text, .mosaic: return nil
+        case .sequence: return "1.circle"
         case .undo: return "arrow.uturn.backward"
         case .pin: return "pin"
         case .save: return "square.and.arrow.down"
@@ -176,13 +180,14 @@ final class CaptureEditorModel: ObservableObject {
     var onAnnotationColorChanged: ((UInt32) -> Void)?
     var onTextSizeChanged: ((UInt16) -> Void)?
     var onMosaicSizeChanged: ((UInt16) -> Void)?
+    var onSequenceSizeChanged: ((UInt16) -> Void)?
     private let outputTasks: OutputTasks
     private var outputTask: Task<Void, Never>?
     private var mosaicTask: Task<Void, Never>?
     private var mosaicKey: MosaicRenderKey?
     private var mosaicRenderRequested = false
     private var pendingMosaic: (MosaicRenderKey, CaptureExport)?
-    private var mosaicScroll = PixelScroll()
+    private var sizeScroll = PixelScroll()
     private weak var textInput: CaptureTextView?
 
     var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
@@ -191,13 +196,17 @@ final class CaptureEditorModel: ObservableObject {
     var annotationColor: UInt32 { annotations?.rgb ?? preferences.color }
     var textSize: Int { annotations?.textSize ?? Int(preferences.textSize) }
     var mosaicSize: Int { annotations?.mosaicSize ?? Int(preferences.mosaicSize) }
+    var sequenceSize: Int { annotations?.sequenceSize ?? Int(preferences.sequenceSize) }
+    var nextSequence: Int { annotations?.nextSequence ?? 1 }
     var draftFontSize: CGFloat { layout.sy > 0 ? CGFloat(textSize) / layout.sy : 0 }
     var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
     var hasTextTool: Bool { flags & KIKI_TEXT_ACTIVE != 0 }
     var hasMosaicTool: Bool { flags & KIKI_MOSAIC_ACTIVE != 0 }
-    var hasSizeParameter: Bool { hasStrokeTool || hasTextTool || hasMosaicTool }
+    var hasSequenceTool: Bool { flags & KIKI_SEQUENCE_ACTIVE != 0 }
+    var hasSizeParameter: Bool { hasStrokeTool || hasTextTool || hasMosaicTool || hasSequenceTool }
     var sizeParameter: AnnotationSize {
         if hasMosaicTool { return .mosaic }
+        if hasSequenceTool { return .sequence }
         return hasTextTool ? .text : .stroke
     }
     var parameterValue: Int {
@@ -205,6 +214,7 @@ final class CaptureEditorModel: ObservableObject {
         case .stroke: return strokeWidth
         case .text: return textSize
         case .mosaic: return mosaicSize
+        case .sequence: return sequenceSize
         }
     }
     fileprivate var mosaicRegions: [MosaicRegion] { mosaicKey?.regions ?? [] }
@@ -398,34 +408,42 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func setParameterValue(_ value: Int) {
-        switch sizeParameter {
+        let parameter = sizeParameter
+        switch parameter {
         case .stroke: setStrokeWidth(value)
         case .text: setTextSize(value)
-        case .mosaic:
-            guard !busy, flags & KIKI_DRAG_ACTIVE == 0, value != mosaicSize,
-                  AnnotationSize.mosaic.range.contains(value) else { return }
+        case .mosaic, .sequence:
+            guard !busy, flags & KIKI_DRAG_ACTIVE == 0, value != parameterValue,
+                  parameter.range.contains(value) else { return }
+            let size = UInt16(value)
             do {
-                try engine.setMosaicSize(session: session, size: UInt16(value))
-                onMosaicSizeChanged?(UInt16(value))
+                if parameter == .sequence {
+                    try engine.setSequenceSize(session: session, size: size)
+                    onSequenceSizeChanged?(size)
+                } else {
+                    try engine.setMosaicSize(session: session, size: size)
+                    onMosaicSizeChanged?(size)
+                }
                 try refresh()
                 outputMessage = nil
             } catch {
-                outputMessage = "马赛克颗粒调整失败，请重试。"
+                outputMessage = "\(parameter.label)调整失败，请重试。"
             }
         }
     }
 
-    func scrollMosaic(_ event: NSEvent) -> Bool {
-        guard hasMosaicTool, !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
+    func scrollSize(_ event: NSEvent) -> Bool {
+        guard (hasMosaicTool || hasSequenceTool), !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
         guard event.momentumPhase.isEmpty else { return true }
         let precise = event.hasPreciseScrollingDeltas
         if event.phase == .began || !precise {
             finishSizeAdjustment()
-            mosaicScroll = PixelScroll()
+            sizeScroll = PixelScroll()
         }
         if abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) {
-            setParameterValue(mosaicScroll.adjust(mosaicSize, within: AnnotationSize.mosaic.range,
-                                                 delta: event.scrollingDeltaY, precise: precise))
+            let parameter = sizeParameter
+            setParameterValue(sizeScroll.adjust(parameterValue, within: parameter.range,
+                delta: event.scrollingDeltaY, precise: precise, step: parameter.step))
         }
         if event.phase == .ended || event.phase == .cancelled || !precise { finishSizeAdjustment() }
         return true
@@ -473,6 +491,7 @@ final class CaptureEditorModel: ObservableObject {
         case .pen: command = KIKI_PEN
         case .text: command = KIKI_TEXT
         case .mosaic: command = KIKI_MOSAIC
+        case .sequence: command = KIKI_SEQUENCE
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
@@ -592,7 +611,7 @@ struct CaptureEditor: View {
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
                 onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) },
-                onScroll: model.scrollMosaic
+                onScroll: model.scrollSize
             )
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
@@ -738,12 +757,16 @@ struct CaptureEditor: View {
         let label = parameter.label
         let size = model.parameterValue
         let binding = Binding(get: { Double(model.parameterValue) }, set: {
-            model.setParameterValue(Int($0.rounded()))
+            model.setParameterValue(parameter.roundedValue($0))
         })
         return HStack(spacing: 7) {
-            if parameter != .mosaic {
+            if parameter.usesPalette {
                 AnnotationPalette(selection: model.annotationColor, onSelect: model.setAnnotationColor)
                 Divider().frame(height: 15)
+            }
+            if parameter == .sequence {
+                Text("下一编号 \(model.nextSequence)")
+                    .font(.caption.monospacedDigit())
             }
             Text(label)
                 .font(.caption)
@@ -759,12 +782,12 @@ struct CaptureEditor: View {
             )
             .controlSize(.small)
             .tint(accent)
-            .frame(maxWidth: parameter == .mosaic ? 150 : .infinity)
+            .frame(maxWidth: parameter.usesPalette ? .infinity : 150)
             .accessibilityLabel(label)
             .accessibilityValue("\(size) 像素")
             Text("\(size) px")
                 .font(.caption.monospacedDigit())
-                .frame(width: parameter == .text ? 42 : 36, alignment: .trailing)
+                .frame(width: parameter == .text || parameter == .sequence ? 42 : 36, alignment: .trailing)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 9)
@@ -777,7 +800,7 @@ struct CaptureEditor: View {
 
     private func toolbarFrame(around rect: CGRect) -> CGRect {
         let controlsWidth = CGFloat(model.toolbarActions.count * 35) + toolbarDecorations
-        let parameterWidth: CGFloat = model.hasSizeParameter && !model.hasMosaicTool ? 372 : 0
+        let parameterWidth: CGFloat = model.hasSizeParameter && model.sizeParameter.usesPalette ? 372 : 0
         let width = min(safeArea.width, max(parameterWidth, controlsWidth))
         let height: CGFloat = model.hasSizeParameter ? 76 : 42
         let gap: CGFloat = 10
@@ -819,10 +842,12 @@ struct CaptureEditor: View {
         grips.clip(to: Path(rect))
         var handles: [CGPoint] = []
         var roundHandles = false
-        for item in annotations.items {
+        for (index, item) in annotations.items.enumerated() {
             let color = Color(rgb: item.rgb)
             if item.kind == KIKI_SHAPE_TEXT {
                 drawing.withCGContext { annotations.drawText(of: item, in: $0) }
+            } else if item.kind == KIKI_SHAPE_SEQUENCE {
+                drawing.withCGContext { annotations.drawSequence(at: index, in: $0) }
             }
             annotations.withVertices(of: item) { points in
                 switch (Int(item.kind), points.count) {
@@ -841,6 +866,9 @@ struct CaptureEditor: View {
                     let outline = annotationPath(points, indices: [0, 2, 4, 6], closed: true)
                     drawing.stroke(outline, with: .color(accent), lineWidth: max(layout.sx, layout.sy))
                     handles = points.map(\.point)
+                case (KIKI_SHAPE_SEQUENCE, 1) where item.selected != 0:
+                    drawing.stroke(dot(at: points[0].point, diameter: item.width + 4),
+                                   with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                 case (KIKI_SHAPE_PEN, 1...):
                     let highlighted = item.selected != 0 && model.flags & KIKI_DRAG_ACTIVE == 0
                     if points.count == 1 {

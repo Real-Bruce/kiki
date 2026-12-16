@@ -56,23 +56,26 @@ enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
 enum {
     KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5,
     KIKI_RECTANGLE = 6, KIKI_PEN = 7, KIKI_TEXT = 8, KIKI_MOSAIC = 9,
+    KIKI_SEQUENCE = 10,
 };
 enum {
     KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4,
     KIKI_RECTANGLE_ACTIVE = 8, KIKI_PEN_ACTIVE = 16, KIKI_PEN_LIMIT = 32,
     KIKI_ANNOTATION_DRAG = 64, KIKI_TEXT_ACTIVE = 128, KIKI_TEXT_DRAFT = 256, KIKI_MOSAIC_ACTIVE = 512,
+    KIKI_SEQUENCE_ACTIVE = 1024,
 };
 
 typedef struct KikiVertex { double x, y; } KikiVertex;
 enum { KIKI_SHAPE_ARROW = 1, KIKI_SHAPE_RECTANGLE = 2, KIKI_SHAPE_PEN = 3, KIKI_SHAPE_TEXT = 4,
-    KIKI_SHAPE_MOSAIC = 5 };
+    KIKI_SHAPE_MOSAIC = 5, KIKI_SHAPE_SEQUENCE = 6 };
 // Arrow vertices are start, tip, stem, left and right. Rectangles and mosaics use eight clockwise handles
 // from the top-left corner. A one-point pen path renders as a dot. Selected text has four frame
 // corners, the rotation stem origin and the rotation handle, in that order. Mosaic width is the tile size.
+// A sequence annotation has one center vertex and uses width as its diameter.
 typedef struct KikiAnnotation {
     size_t first, count;
     double width;
-    uint32_t rgb, kind, selected;
+    uint32_t rgb, kind, selected, number;
     size_t text_index;
 } KikiAnnotation;
 
@@ -82,7 +85,8 @@ typedef struct KikiAnnotationsView {
     size_t count, vertex_count;
     KikiRenderLayout layout;
     uint32_t flags, rgb;
-    uint16_t text_size, mosaic_size;
+    uint16_t text_size, mosaic_size, sequence_size;
+    uint32_t next_sequence;
     uint8_t width;
 } KikiAnnotationsView;
 
@@ -100,9 +104,9 @@ typedef struct KikiTextInput {
 
 typedef struct KikiCapturePreferences {
     uint32_t rgb;
-    uint16_t text_size, mosaic_size;
+    uint16_t text_size, mosaic_size, sequence_size;
     uint8_t rectangle_width, arrow_width, pen_width;
-    uint8_t tools; // Rectangle, arrow, pen, text and mosaic use bits 0 through 4.
+    uint8_t tools; // Rectangle, arrow, pen, text, mosaic and sequence use bits 0 through 5.
 } KikiCapturePreferences;
 
 typedef void (*KikiHotkeyCallback)(void);
@@ -143,6 +147,7 @@ KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t actio
 KikiStatus kiki_engine_stroke_width(KikiEngine *engine, uint64_t session, uint8_t width);
 KikiStatus kiki_engine_text_size(KikiEngine *engine, uint64_t session, uint16_t size);
 KikiStatus kiki_engine_mosaic_size(KikiEngine *engine, uint64_t session, uint16_t size);
+KikiStatus kiki_engine_sequence_size(KikiEngine *engine, uint64_t session, uint16_t size);
 KikiStatus kiki_engine_annotation_color(KikiEngine *engine, uint64_t session, uint32_t rgb);
 // View pointers are valid until the returned immutable snapshot is released.
 KikiStatus kiki_engine_annotations(KikiEngine *engine, uint64_t session,
@@ -150,6 +155,7 @@ KikiStatus kiki_engine_annotations(KikiEngine *engine, uint64_t session,
 void kiki_annotations_release(const KikiAnnotations *snapshot);
 // The context is an exclusive synchronous CGContextRef with an output-pixel y-down transform.
 KikiStatus kiki_annotations_draw_text(const KikiAnnotations *snapshot, size_t index, void *context);
+KikiStatus kiki_annotations_draw_sequence(const KikiAnnotations *snapshot, size_t index, void *context);
 // Returns KIKI_PENDING without a draft. Copy the borrowed UTF-8 bytes before the next engine call.
 KikiStatus kiki_engine_text_draft(KikiEngine *engine, uint64_t session, KikiTextDraft *view);
 KikiStatus kiki_engine_commit_text(KikiEngine *engine, uint64_t session, const uint8_t *bytes, size_t length);

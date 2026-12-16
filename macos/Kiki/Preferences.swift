@@ -26,12 +26,13 @@ enum ScreenshotFormat: String, CaseIterable, Codable, Sendable {
 }
 
 enum DrawingTool: UInt8, CaseIterable, Sendable {
-    case rectangle = 1, arrow = 2, pen = 4, text = 8, mosaic = 16
+    case rectangle = 1, arrow = 2, pen = 4, text = 8, mosaic = 16, sequence = 32
 
     var sizeParameter: AnnotationSize {
         switch self {
         case .text: return .text
         case .mosaic: return .mosaic
+        case .sequence: return .sequence
         default: return .stroke
         }
     }
@@ -43,6 +44,7 @@ enum DrawingTool: UInt8, CaseIterable, Sendable {
         case .pen: return "画笔线宽"
         case .text: return "文字字号"
         case .mosaic: return "马赛克颗粒大小"
+        case .sequence: return "编号直径"
         }
     }
 }
@@ -58,12 +60,13 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     var penWidth: UInt8 = 3
     var textSize: UInt16 = 24
     var mosaicSize: UInt16 = 12
+    var sequenceSize: UInt16 = 28
     private(set) var outputFormat = ScreenshotFormat.png
     private(set) var cornerRadius: UInt16 = 0
 
     private enum CodingKeys: String, CodingKey {
         case tools, showsHints, color, rectangleWidth, arrowWidth, penWidth, textSize
-        case outputFormat, cornerRadius, mosaicSize
+        case outputFormat, cornerRadius, mosaicSize, sequenceSize
     }
 
     init() {}
@@ -78,6 +81,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
         penWidth = try fields.decode(UInt8.self, forKey: .penWidth)
         textSize = try fields.decode(UInt16.self, forKey: .textSize)
         mosaicSize = try fields.decodeIfPresent(UInt16.self, forKey: .mosaicSize) ?? 12
+        sequenceSize = try fields.decodeIfPresent(UInt16.self, forKey: .sequenceSize) ?? 28
         outputFormat = try fields.decodeIfPresent(ScreenshotFormat.self, forKey: .outputFormat) ?? .png
         let radius = try fields.decodeIfPresent(UInt16.self, forKey: .cornerRadius) ?? 0
         cornerRadius = outputFormat == .png ? radius : 0
@@ -107,6 +111,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
             case .pen: return Int(penWidth)
             case .text: return Int(textSize)
             case .mosaic: return Int(mosaicSize)
+            case .sequence: return Int(sequenceSize)
             }
         }
         set {
@@ -117,19 +122,20 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
             case .pen: penWidth = UInt8(newValue)
             case .text: textSize = UInt16(newValue)
             case .mosaic: mosaicSize = UInt16(newValue)
+            case .sequence: sequenceSize = UInt16(newValue)
             }
         }
     }
 
     var valid: Bool {
-        tools <= 31 && color <= 0xFFFFFF
+        tools <= 63 && color <= 0xFFFFFF
             && DrawingTool.allCases.allSatisfy { $0.sizeParameter.range.contains(self[size: $0]) }
             && Self.cornerRadiusRange.contains(Int(cornerRadius))
     }
 }
 
 struct KikiPreferences: Codable, Equatable, Sendable {
-    static let currentVersion = 3
+    static let currentVersion = 4
     var version = Self.currentVersion
     var screenshot = ScreenshotPreferences()
     var appearance = KikiAppearance.system

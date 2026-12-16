@@ -195,7 +195,7 @@ struct KikiSettings: View {
             }
             if screenshot.tools != 0 {
                 Section("默认标注样式") {
-                    if DrawingTool.allCases.contains(where: { $0 != .mosaic && screenshot.includes($0) }) {
+                    if DrawingTool.allCases.contains(where: { $0.sizeParameter.usesPalette && screenshot.includes($0) }) {
                         LabeledContent("标注颜色") {
                             AnnotationPalette(selection: screenshot.color) { rgb in
                                 preferences.update { $0.screenshot.color = rgb }
@@ -331,6 +331,9 @@ struct KikiSettings: View {
                 Button("查看贴图操作") { open(.pinned) }
                 if preferences.values.screenshot.includes(.mosaic) {
                     Text("拖出马赛克区域后，可拖动内部或控制点。滚轮与颗粒大小滑块用于调节颗粒。")
+                }
+                if preferences.values.screenshot.includes(.sequence) {
+                    Text("单击插入下一个编号，拖动已有编号可移动。滚轮和直径滑块用于调整大小。")
                 }
             }
         }

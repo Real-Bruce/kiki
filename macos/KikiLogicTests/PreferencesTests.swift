@@ -289,9 +289,9 @@ struct PreferencesTests {
         await store.load()
         let tools = DrawingTool.allCases
         let sliders = tools.map { SettingsSizeSlider.Control(parameter: .annotation($0), preferences: store) }
-        var expected = [3, 3, 3, 24, 12]
+        var expected = [3, 3, 3, 24, 12, 28]
 
-        for (index, value) in [6, 16, 21, 91, 37].enumerated() {
+        for (index, value) in [6, 16, 21, 91, 37, 56].enumerated() {
             let slider = sliders[index]
             slider.doubleValue = Double(value)
             #expect(slider.target === slider)
@@ -307,8 +307,44 @@ struct PreferencesTests {
 
         store.resetScreenshot()
         sliders.forEach { $0.syncFromPreferences() }
-        #expect(sliders.map(\.integerValue) == [3, 3, 3, 24, 12])
+        #expect(sliders.map(\.integerValue) == [3, 3, 3, 24, 12, 28])
         await store.flush()
+    }
+
+    @Test func versionThreeKeepsMosaicAndDefaultsSequenceOff() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = PreferencesFile(directory: directory)
+        let path = try await file.prepareDirectory().appending(path: "preferences.json")
+        let version3 = """
+        {"version":3,"appearance":"dark","lastPane":"capture","screenshot":{
+          "tools":31,"showsHints":true,"color":16726848,"rectangleWidth":3,
+          "arrowWidth":3,"penWidth":3,"textSize":24,"mosaicSize":18
+        }}
+        """
+        try Data(version3.utf8).write(to: path)
+        let store = PreferencesStore(storage: file)
+        await store.load()
+        #expect(store.values.screenshot.includes(.mosaic))
+        #expect(store.values.screenshot.mosaicSize == 18)
+        #expect(!store.values.screenshot.includes(.sequence))
+        #expect(store.values.screenshot.sequenceSize == 28)
+        #expect(!CaptureAction.toolbar(for: store.values.screenshot).contains(.sequence))
+        store.update { $0.screenshot.set(.sequence, enabled: true) }
+        let slider = SettingsSizeSlider.Control(parameter: .annotation(.sequence), preferences: store)
+        slider.doubleValue = 43
+        slider.sizeChanged(slider)
+        #expect(slider.integerValue == 44)
+        await store.flush()
+        let reopened = PreferencesStore(storage: file)
+        await reopened.load()
+        #expect(reopened.values.screenshot.sequenceSize == 44)
+        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) ==
+                [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .undo, .pin, .save, .copy, .cancel])
+        reopened.resetScreenshot()
+        #expect(reopened.values.screenshot.sequenceSize == 28)
+        #expect(!reopened.values.screenshot.includes(.sequence))
+        await reopened.flush()
     }
 
     @Test func mosaicDefaultsOffAndRemembersGranularityAcrossSettingsRestart() async throws {

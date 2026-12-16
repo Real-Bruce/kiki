@@ -1062,7 +1062,7 @@ struct CaptureTests {
         #expect(model.annotations?.items.first?.width == 8)
         let scroll = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
                                           wheel1: 1, wheel2: 0, wheel3: 0))
-        #expect(model.scrollMosaic(try #require(NSEvent(cgEvent: scroll))))
+        #expect(model.scrollSize(try #require(NSEvent(cgEvent: scroll))))
         #expect(model.mosaicSize == 9 && model.mosaicBounds == [resized])
         model.perform(.undo)
         #expect(model.mosaicSize == 8)
@@ -1089,6 +1089,140 @@ struct CaptureTests {
         }
         model.perform(.delete)
         #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
+    }
+
+    @Test func sequenceRenumbersThroughDeletionHistoryAndStartsOverInANewSession() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 300, height: 180)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        #expect(throws: EngineFailure.invalid) { try engine.edit(session: session, action: KIKI_SEQUENCE) }
+        var preferences = ScreenshotPreferences()
+        preferences.set(.sequence, enabled: true)
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: preferences, outputTasks: OutputTasks())
+        model.perform(.fullScreen)
+        model.perform(.sequence)
+        #expect(model.nextSequence == 1 && model.sequenceSize == 28)
+        func gesture(_ start: CGPoint, _ end: CGPoint) {
+            model.drag(KIKI_DRAG_BEGIN, point: start)
+            model.drag(KIKI_DRAG_END, point: end)
+        }
+        let points = (0..<12).map { index -> CGPoint in
+            let x = 30 + (index % 4) * 60
+            let y = 30 + (index / 4) * 50
+            return CGPoint(x: x, y: y)
+        }
+        for point in points { gesture(point, point) }
+        #expect(model.annotations?.items.map(\.number) == Array(1...12).map(UInt32.init))
+        #expect(model.nextSequence == 13)
+        gesture(points[4], points[4])
+        model.perform(.delete)
+        #expect(model.annotations?.items.map(\.number) == Array(1...11).map(UInt32.init))
+        #expect(model.nextSequence == 12)
+        let removed = try #require(model.annotations)
+        let shiftedCenter = removed.withVertices(of: removed.items[4]) { vertices in
+            vertices.first.map { CGPoint(x: $0.x, y: $0.y) }
+        }
+        #expect(shiftedCenter == points[5])
+        model.perform(.undo)
+        let restored = try #require(model.annotations)
+        #expect(restored.nextSequence == 13)
+        let restoredCenter = restored.withVertices(of: restored.items[4]) { vertices in
+            vertices.first.map { CGPoint(x: $0.x, y: $0.y) }
+        }
+        #expect(restoredCenter == points[4])
+        model.perform(.redo)
+        #expect(model.nextSequence == 12)
+        let last = CGPoint(x: 250, y: 148)
+        gesture(last, last)
+        #expect(model.annotations?.items.last?.number == 12)
+        #expect(model.nextSequence == 13)
+
+        let scroll = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                          wheel1: 1, wheel2: 0, wheel3: 0))
+        model.onSequenceSizeChanged = { preferences.sequenceSize = $0 }
+        #expect(model.scrollSize(try #require(NSEvent(cgEvent: scroll))))
+        #expect(model.sequenceSize == 30 && preferences.sequenceSize == 30 && model.nextSequence == 13)
+        model.perform(.undo)
+        #expect(model.sequenceSize == 28 && preferences.sequenceSize == 30)
+        #expect(throws: EngineFailure.invalid) { try engine.setSequenceSize(session: session, size: 129) }
+        model.perform(.sequence)
+        #expect(!model.hasSequenceTool && model.annotations?.items.count == 12)
+
+        engine.cancel(session: session)
+        let next = try engine.beginEditorFixture(width: 100, height: 90)
+        _ = try engine.takeDesktop(session: next)
+        try engine.applyCapturePreferences(session: next, preferences)
+        try engine.edit(session: next, action: KIKI_FULL_SCREEN, display: 42)
+        try engine.edit(session: next, action: KIKI_SEQUENCE)
+        let center = CGPoint(x: 40, y: 40)
+        try drag(engine, next, from: center, to: center)
+        let fresh = try engine.annotations(session: next)
+        #expect(fresh.items.first?.number == 1 && fresh.items.first?.width == 30)
+    }
+
+    @Test func sequenceRendersCenteredDigitsAndClipsTransparentBadges() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 300, height: 180)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        let frame = try #require(frames.first)
+        let frozen = try #require(frame.makeImage())
+        var preferences = ScreenshotPreferences()
+        preferences.set(.sequence, enabled: true)
+        preferences.sequenceSize = 32
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: preferences, outputTasks: OutputTasks())
+        model.perform(.fullScreen)
+        model.perform(.sequence)
+        for index in 0..<10 {
+            let x = 30 + (index % 5) * 52
+            let y = 35 + (index / 5) * 58
+            let center = CGPoint(x: x, y: y)
+            model.drag(KIKI_DRAG_BEGIN, point: center)
+            model.drag(KIKI_DRAG_END, point: center)
+        }
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 30, y: 35))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 2, y: 35))
+        let history = try #require(model.annotations)
+        #expect(history.withVertices(of: history.items[0]) { $0.first?.x } == 2)
+        model.perform(.sequence)
+
+        let red = { (r: UInt8, g: UInt8, b: UInt8, a: UInt8) in r > 165 && g < 100 && b < 130 && a > 235 }
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let export = try engine.export(session: session)
+        let path = dir.appending(path: "编号.png")
+        try export.encode().save(to: path.path)
+        let image = try decode(Data(contentsOf: path))
+        // Badge 10 is centered at (238, 93). Both sides of the inner area contain glyph ink.
+        let leftDigit = CGRect(x: 228, y: 86, width: 10, height: 14)
+        let rightDigit = CGRect(x: 238, y: 86, width: 10, height: 14)
+        #expect(try pixelCount(image, leftDigit, where: red) > 12)
+        #expect(try pixelCount(image, rightDigit, where: red) > 12)
+        #expect(try rgba(image, x: 238, y: 82) == rgba(frozen, x: 238, y: 82))
+        #expect(try pixelCount(image, CGRect(x: 252, y: 89, width: 2, height: 8), where: red) > 2)
+        #expect(try pixelCount(image, CGRect(x: 0, y: 19, width: 8, height: 3), where: red) > 0)
+        #expect(image.width == 300 && image.height == 180)
+
+        let editor = CaptureEditor(model: model, image: frozen, frame: frame, safeArea: frame.bounds)
+        for (scheme, scale) in [(ColorScheme.light, CGFloat(1)), (.dark, 2)] {
+            let renderer = ImageRenderer(content: editor.canvas(colorScheme: scheme))
+            renderer.scale = scale
+            let bitmap = try #require(renderer.cgImage)
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+            #expect(try pixelCount(bitmap, leftDigit.applying(transform), where: red) > 12)
+            #expect(try pixelCount(bitmap, rightDigit.applying(transform), where: red) > 12)
+            #expect(try rgba(bitmap, x: Int(238 * scale), y: Int(82 * scale)) == rgba(image, x: 238, y: 82))
+        }
+        let jpegPath = dir.appending(path: "编号.jpeg")
+        try export.encode(format: .jpeg).save(to: jpegPath.path)
+        let jpeg = try decode(Data(contentsOf: jpegPath))
+        #expect(jpeg.width == image.width && jpeg.height == image.height)
+        #expect(try pixelCount(jpeg, leftDigit, where: red) > 0)
+        #expect(try pixelCount(jpeg, rightDigit, where: red) > 0)
     }
 
     @Test func movingAndResizingMosaicShowsPixelationBeforeTheExactPreviewArrives() throws {

@@ -50,6 +50,8 @@ struct AnnotationsView {
     rgb: u32,
     text_size: u16,
     mosaic_size: u16,
+    sequence_size: u16,
+    next_sequence: u32,
     width: u8,
 }
 
@@ -297,7 +299,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    11
+    12
 }
 
 #[unsafe(no_mangle)]
@@ -588,6 +590,19 @@ unsafe extern "C" fn kiki_engine_mosaic_size(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_sequence_size(
+    engine: *mut Engine,
+    session: u64,
+    size: u16,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.document(session)?.set_sequence_size(size)
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kiki_engine_annotation_color(
     engine: *mut Engine,
     session: u64,
@@ -640,6 +655,8 @@ unsafe extern "C" fn kiki_engine_annotations(
                 rgb: rgb(style.color),
                 text_size: document.current_text_size(),
                 mosaic_size: document.current_mosaic_size(),
+                sequence_size: document.current_sequence_size(),
+                next_sequence: snapshot.sequence_count + 1,
                 width: style.width as u8,
             });
             output.write(Box::into_raw(snapshot));
@@ -670,6 +687,21 @@ unsafe extern "C" fn kiki_annotations_draw_text(
             .and_then(|s| s.texts.get(index))
             .ok_or(Status::Invalid)?;
         text.draw(context.ok_or(Status::Invalid)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_annotations_draw_sequence(
+    snapshot: *const Annotations,
+    index: usize,
+    context: *const CGContext,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller keeps the snapshot alive and exclusively uses the context during draw.
+        let (snapshot, context) = unsafe { (snapshot.as_ref(), context.as_ref()) };
+        snapshot
+            .ok_or(Status::Invalid)?
+            .draw_sequence(index, context.ok_or(Status::Invalid)?)
     })
 }
 

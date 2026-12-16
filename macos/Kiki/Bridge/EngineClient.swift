@@ -44,11 +44,19 @@ final class CaptureAnnotations {
     var width: Int { Int(view.width) }
     var textSize: Int { Int(view.text_size) }
     var mosaicSize: Int { Int(view.mosaic_size) }
+    var sequenceSize: Int { Int(view.sequence_size) }
+    var nextSequence: Int { Int(view.next_sequence) }
     var rgb: UInt32 { view.rgb }
 
     func drawText(of item: KikiAnnotation, in context: CGContext) {
         withExtendedLifetime(self) {
             _ = kiki_annotations_draw_text(handle, item.text_index, Unmanaged.passUnretained(context).toOpaque())
+        }
+    }
+
+    func drawSequence(at index: Int, in context: CGContext) {
+        withExtendedLifetime(self) {
+            _ = kiki_annotations_draw_sequence(handle, index, Unmanaged.passUnretained(context).toOpaque())
         }
     }
 
@@ -192,7 +200,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 11, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 12, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -275,7 +283,7 @@ final class RustEngineClient: EngineClient {
 
     func applyCapturePreferences(session: UInt64, _ preferences: ScreenshotPreferences) throws {
         let native = KikiCapturePreferences(rgb: preferences.color, text_size: preferences.textSize,
-            mosaic_size: preferences.mosaicSize,
+            mosaic_size: preferences.mosaicSize, sequence_size: preferences.sequenceSize,
             rectangle_width: preferences.rectangleWidth, arrow_width: preferences.arrowWidth,
             pen_width: preferences.penWidth, tools: preferences.tools)
         try EngineFailure.check(kiki_engine_apply_capture_preferences(handle, session, native))
@@ -291,6 +299,10 @@ final class RustEngineClient: EngineClient {
 
     func setMosaicSize(session: UInt64, size: UInt16) throws {
         try EngineFailure.check(kiki_engine_mosaic_size(handle, session, size))
+    }
+
+    func setSequenceSize(session: UInt64, size: UInt16) throws {
+        try EngineFailure.check(kiki_engine_sequence_size(handle, session, size))
     }
 
     func mosaicPreview(session: UInt64) throws -> CaptureExport? {

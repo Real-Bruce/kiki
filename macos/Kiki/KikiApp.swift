@@ -282,6 +282,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.onMosaicSizeChanged = { [weak self] size in
             self?.preferences.setScreenshotSize(Int(size), for: .mosaic)
         }
+        model.onSequenceSizeChanged = { [weak self] size in
+            self?.preferences.setScreenshotSize(Int(size), for: .sequence)
+        }
         editor = model
         NSApp.activate()
         for window in captureWindows.values { window.orderFrontRegardless() }
