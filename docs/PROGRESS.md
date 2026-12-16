@@ -4,11 +4,11 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 <a id="mac-status"></a>
 
-## macOS 版开发交接 · 2026-12-15
+## macOS 版开发交接 · 2026-12-16
 
-**M4.1 马赛克拖动黑块修复已获用户确认。** 下一项代码任务为 M4.2 编号。 [修复与验证](validation/macos/m4-1-8cf1eb6-20-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
+**M4.2 连续编号已交付固定签名版 `0.14.0 (21)`，待 U4-2 实机验证。** 下一项代码任务为 M4.3 取色。 [构建与验证](validation/macos/m4-2-24c952d-21-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
-macOS 版在 `codex/macos` 分支继续开发。Windows 版 v2.0.10 位于 `main`。
+macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
@@ -29,6 +29,7 @@ macOS 版在 `codex/macos` 分支继续开发。Windows 版 v2.0.10 位于 `main
 | M3.3 悬浮贴图 | 独立浮窗支持多张、拖动、滚轮与捏合、恢复比例、复制、保存与关闭。已修正浮窗初始化闪退 | Rust 63 项、Swift 44 项、原生浮窗构造与关闭、贴图像素和固定签名通过 | 用户确认两个创建入口的闪退修复复测通过。U3-3 其余操作及 U3-3a、U3-3b 环境未另列 | `0.11.1 (17)`，源码 `88a75b5`。[修复与验证](validation/macos/m3-3-88a75b5-17-dev.md) |
 | M3.4 启动与帮助 | 登录启动默认关闭并回读系统状态。补齐贴图页、批量关闭、操作帮助及退出任务清理 | Rust 63 项，Swift 47 项，配置迁移、模拟登录项、退出任务及固定签名检查通过 | 用户确认复测通过。实际注销再登录环境未另列 | `0.12.0 (18)`，源码 `2a17a26`。[构建与验证](validation/macos/m3-4-2a17a26-18-dev.md) |
 | M4.1 马赛克 | 默认关闭，可在截图设置开启。拖绘、移动和缩放时显示即时马赛克，松手后刷新精确预览。滑杆与滚轮调整颗粒 | Rust 64 项、Swift 52 项、拖动过程与静止预览像素、PNG 和固定签名检查通过 | 用户确认 U4-1 的拖动黑块修复。其他场景未另列 | `0.13.1 (20)`，源码 `8cf1eb6`。[修复与验证](validation/macos/m4-1-8cf1eb6-20-dev.md) |
+| M4.2 连续编号 | 默认关闭。单击插入、拖动移动，删除后连续重排，撤销恢复位置和序号。滚轮及滑杆调整直径 | Rust 64 项、Swift 55 项、浅深色离屏预览、PNG/JPEG 像素和固定签名通过 | 待 U4-2 至 U4-2b | `0.14.0 (21)`，源码 `24c952d`。[构建与验证](validation/macos/m4-2-24c952d-21-dev.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
