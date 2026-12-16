@@ -12,7 +12,9 @@
 | 功能与交互 | [视觉规范](../../DESIGN_SPEC.md)、[功能方案](../../FEATURE_PLAN.md) | 图中的示例值、缺省工具和模拟文档不覆盖已实现行为 |
 | 验收 | [验收计划](../../ACCEPTANCE_PLAN.md)及本文件第 7 节 | 设计批准与应用验收分别记录 |
 
-“B”专指界面排版，“A”专指图标系统。B 图中早期图标均由最终 A 版替换；三套图标对照稿及之前的两枚修订保留为历史，不作为实施输入。用户已确认的方向无需再次选择。下面的尺寸与实施顺序是该方向下的具体落地安排。
+布局以 B 版为准，图标统一使用最终 A 版。早期布局和图标对照稿可在 Git 提交 `5b53e32` 的 `docs/design/redesign/` 中查阅。
+
+图标路径按 kiki 的动作绘制，网格和轮廓参考 [Reicon 图形规范](https://reicon.dev/brand)。长截图符号参考 [三星 Scroll capture 说明](https://www.samsung.com/ca/support/mobile-devices/take-a-screenshot-with-your-samsung-galaxy/)和 [Lucide Chevrons Down](https://lucide.dev/icons/chevrons-down)。
 
 ![已选 B 版布局与当前主题](b-current-theme.png)
 

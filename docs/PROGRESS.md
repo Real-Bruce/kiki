@@ -6,7 +6,7 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 ## macOS 版开发交接 · 2026-12-16
 
-**M4.3 取色已通过用户复测。M4.4 动态工具条已交付固定签名版 `0.16.0 (23)`，待 U4-4 实机验证。** 下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
+**M4.4 动态工具条已通过用户复测。** 当前固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
 macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
 
@@ -31,13 +31,13 @@ macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 
 | M4.1 马赛克 | 默认关闭，可在截图设置开启。拖绘、移动和缩放时显示即时马赛克，松手后刷新精确预览。滑杆与滚轮调整颗粒 | Rust 64 项、Swift 52 项、拖动过程与静止预览像素、PNG 和固定签名检查通过 | 用户确认 U4-1 的拖动黑块修复。其他场景未另列 | `0.13.1 (20)`，源码 `8cf1eb6`。[修复与验证](validation/macos/m4-1-8cf1eb6-20-dev.md) |
 | M4.2 连续编号 | 默认关闭。单击插入、拖动移动，删除后连续重排，撤销恢复位置和序号。滚轮及滑杆调整直径 | Rust 64 项、Swift 55 项、浅深色离屏预览、PNG/JPEG 像素和固定签名通过 | 用户确认复测通过 | `0.14.0 (21)`，源码 `24c952d`。[构建与验证](validation/macos/m4-2-24c952d-21-dev.md) |
 | M4.3 取色 | 默认关闭。读取冻结底图的原始像素，Shift 切换 HEX/RGB，单击复制后可继续取色 | Rust 65 项、Swift 57 项、密度和透明间隙、Shift、复制失败重试及固定签名检查通过 | 用户确认 U4-3 复测通过，外接屏环境未另列 | `0.15.0 (22)`，源码 `3d346cc`。[构建与验证](validation/macos/m4-3-3d346cc-22-dev.md) |
-| M4.4 动态工具条 | 七项可选工具跟随设置，窄屏收入「更多」。撤销、贴图、保存、复制和取消保留在主工具条，两处设置预览居中 | Rust 65 项、Swift 61 项、128 种组合、布局边界、菜单键盘逻辑、浅深离屏渲染和固定签名检查通过 | 待 U4-4 至 U4-4b | `0.16.0 (23)`，源码 `ea294f0`。[构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) |
+| M4.4 动态工具条 | 七项可选工具跟随设置，窄屏收入「更多」。撤销、贴图、保存、复制和取消保留在主工具条，两处设置预览居中 | Rust 65 项、Swift 61 项、128 种组合、布局边界、菜单键盘逻辑、浅深离屏渲染和固定签名检查通过 | 用户确认复测通过，窄屏环境未另列 | `0.16.0 (23)`，源码 `ea294f0`。[构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
 本机为 arm64、macOS 27.0.1，默认工具链为 Command Line Tools。完整 Xcode 27.2 已安装，可在构建进程设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 使用 Swift 6.4.2 和 SDK 27.2。固定版 Rust 安装在仓库忽略的构建目录。
 
-初稿 `e6c63ef` 与修订 `e2891ef` 记录了[界面评审](design/macos/README.md)和[技术方案](MACOS_PLAN.md)。离线浅深色稿已核对，后续按阶段记录真实界面和编辑操作的用户验收。
+2026-12-16 清理了旧版试用包、预检包及编译缓存。本机在 `dist/macos/` 保留 `M4.4-ea294f0-23-dev/kiki.app`，旧报告中的包路径用于追溯当时的构建。设计资料集中在[设计索引](design/README.md)，保留定稿、功能草图及 macOS 浅深色设计源文件。
 
 ## Windows 当前状态与下一步
 
@@ -76,12 +76,7 @@ F01–F12 已实现并按下表记录放行；已实现能力不因环境待验�
 
 ## 2026-11-24 至 2026-11-25 界面设计评审
 
-- 三版概念稿覆盖浅色「截图」设置页及浅深框选工具条，已目视检查并记录生成图中的示意细节。 [设计稿](design/redesign/README.md)
-- 用户偏好 B 版排版，并要求沿用当前主题。已提供暖灰、松绿的 B 版评审图，目视核对分组和浅深工具条。 [配色修订](design/redesign/README.md#b-版排版与当前主题)
-- 截图工具条新增圆角细线、几何线条和实心剪影三套图标设计。已目视核对浅深工具条及全部工具顺序。本地提交主题为 `docs(design): compare three capture icon sets`。 [图标对照](design/redesign/README.md#截图工具条图标方案)
-- 用户选择 A 圆角细线。按复评反馈把马赛克改为一大五小的同线宽像素块，把长截图简化为取景框和居中向下箭头。已核对放大稿及浅深工具条。 [修订对照](design/redesign/capture-icon-options.png)
-- 用户继续反馈不喜欢上述修订，参考现有设计讨论后，新增独立的「规整像素块 + 双向下折线」提案，展示放大图、常态／选中状态和浅深完整工具条。已将 SVG 渲染为 2400×1640 PNG 并目视核对。仅设计资料变更，应用保持 v1.0.24；未运行新的应用 GUI 验收。本地提交主题为 `docs(design): preview pixel mosaic and double-chevron icons`。 [本轮提案](design/redesign/capture-icon-a-pixels-chevrons.png)
-- 用户明确喜欢并选中本轮最终图标。已整理整体升级方案，统一六页设置、截图工具条和配套浮层的布局、颜色、图标、状态及 U1–U4 实施安排；更新视觉规范和索引，消除旧无卡片排版及马赛克空心轮廓要求的冲突。已核对选中设计图、源码入口、文档引用及 diff；未修改应用或运行新一轮 GUI／性能验收。本地提交主题为 `docs(design): define approved UI and icon upgrade plan`。下一步按整体方案开始 U1，无需再次选择主设计方向。
+用户选定 B 版分组排版、暖灰松绿主题和 A 版圆角细线图标。马赛克使用规整像素块，长截图使用双向下折线。选定图稿和实施记录见[整体升级方案](design/redesign/UPGRADE_PLAN.md)。
 
 ## v1.0.24 长截图实时遮罩
 
