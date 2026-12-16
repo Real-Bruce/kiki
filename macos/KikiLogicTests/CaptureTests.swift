@@ -1091,6 +1091,107 @@ struct CaptureTests {
         #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
     }
 
+    @Test func pickerCopiesFrozenColorsAcrossFormatsAndRetriesWithoutClosingTheEditor() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginEditorFixture(width: 100, height: 90)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        #expect(throws: EngineFailure.invalid) { try engine.edit(session: session, action: KIKI_PICKER) }
+        var preferences = ScreenshotPreferences()
+        preferences.pickerEnabled = true
+        preferences.set(.mosaic, enabled: true)
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 42, preferences: preferences, outputTasks: OutputTasks())
+        var published: [String] = []
+        var succeeds = true
+        var closed = false
+        model.publishPickedColor = { value in published.append(value); return succeeds }
+        model.onClose = { closed = true }
+        func gesture(_ start: CGPoint, _ end: CGPoint) {
+            model.drag(KIKI_DRAG_BEGIN, point: start)
+            model.drag(KIKI_DRAG_END, point: end)
+        }
+        model.perform(.fullScreen)
+        model.perform(.mosaic)
+        gesture(CGPoint(x: 12, y: 12), CGPoint(x: 60, y: 36))
+        model.perform(.rectangle)
+        gesture(CGPoint(x: 20, y: 20), CGPoint(x: 57, y: 35))
+        let point = CGPoint(x: 32.9, y: 20.4)
+        let selection = model.selection
+        #expect(model.annotations?.items.count == 2)
+        #expect(try rgba(engine.export(session: session).render(), x: 32, y: 20) != [100, 20, 32, 255])
+        model.pickerShiftChanged(true)
+        model.perform(.picker)
+        model.hover(at: point, display: 42)
+        #expect(model.pickerReadout?.rgb == 0x64_14_20)
+        #expect(published.isEmpty && model.pickerFormat == .hex)
+        model.pickerShiftChanged(true)
+        #expect(model.pickerFormat == .hex)
+        model.pickerShiftChanged(false)
+        model.pickerShiftChanged(true)
+        model.pickerShiftChanged(true)
+        model.pickerShiftChanged(false)
+        #expect(model.pickerFormat == .rgb)
+        gesture(point, point)
+        #expect(published == ["RGB(100, 20, 32)"] && model.pickerNotice == "颜色已复制")
+
+        model.pickerShiftChanged(true)
+        model.pickerShiftChanged(false)
+        succeeds = false
+        let another = CGPoint(x: 67, y: 42)
+        gesture(another, another)
+        #expect(published.last == "#642A43" && model.pickerNotice == "复制失败，请单击重试")
+        succeeds = true
+        gesture(another, another)
+        #expect(published == ["RGB(100, 20, 32)", "#642A43", "#642A43"])
+        gesture(point, another)
+        #expect(published.count == 3 && !closed && model.selection == selection)
+        #expect(model.annotations?.items.count == 2)
+
+        model.pickerShiftChanged(true)
+        model.pickerShiftChanged(false)
+        model.perform(.arrow)
+        #expect(model.pickerReadout == nil)
+        model.perform(.picker)
+        #expect(model.pickerFormat == .hex)
+        let edge = CGPoint(x: 50, y: 0)
+        gesture(edge, CGPoint(x: 50, y: 8))
+        #expect(model.selection?.minY == 8 && published.count == 3)
+    }
+
+    @Test func pickerReportsNoPixelInDisplayGapsAndLeavesTheClipboardAlone() throws {
+        let engine = try RustEngineClient()
+        let session = try engine.beginMixedFixture(withGap: true)
+        let frames = try #require(try engine.takeDesktop(session: session))
+        var preferences = ScreenshotPreferences()
+        preferences.pickerEnabled = true
+        try engine.applyCapturePreferences(session: session, preferences)
+        let model = CaptureEditorModel(engine: engine, session: session, frames: frames,
+            initialDisplay: 41, preferences: preferences, outputTasks: OutputTasks())
+        var published: [String] = []
+        model.publishPickedColor = { value in published.append(value); return true }
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: -100, y: 0))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 120, y: 100))
+        model.perform(.picker)
+        model.hover(at: CGPoint(x: -0.01, y: 42), display: 41)
+        #expect(model.pickerReadout?.rgb == 0x2D_28_0A)
+        let gap = CGPoint(x: 10, y: 42)
+        model.hover(at: gap, display: 41)
+        let readout = try #require(model.pickerReadout)
+        #expect(readout.rgb == nil)
+        model.drag(KIKI_DRAG_BEGIN, point: gap)
+        model.drag(KIKI_DRAG_END, point: gap)
+        #expect(published.isEmpty)
+        model.hover(at: nil, display: 41)
+        let right = CGPoint(x: 20.1, y: 42)
+        model.hover(at: right, display: 42)
+        #expect(model.pickerReadout?.rgb == 0xB4_28_0A)
+        model.hover(at: nil, display: 41)
+        #expect(model.pickerReadout?.display == 42)
+        model.hover(at: CGPoint(x: 120, y: 42), display: 42)
+        #expect(model.pickerReadout == nil)
+    }
+
     @Test func sequenceRenumbersThroughDeletionHistoryAndStartsOverInANewSession() throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture(width: 300, height: 180)

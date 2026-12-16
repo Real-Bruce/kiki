@@ -56,13 +56,13 @@ enum { KIKI_DRAG_BEGIN = 1, KIKI_DRAG_UPDATE = 2, KIKI_DRAG_END = 3 };
 enum {
     KIKI_ARROW = 1, KIKI_UNDO = 2, KIKI_REDO = 3, KIKI_DELETE = 4, KIKI_FULL_SCREEN = 5,
     KIKI_RECTANGLE = 6, KIKI_PEN = 7, KIKI_TEXT = 8, KIKI_MOSAIC = 9,
-    KIKI_SEQUENCE = 10,
+    KIKI_SEQUENCE = 10, KIKI_PICKER = 11,
 };
 enum {
     KIKI_ARROW_ACTIVE = 1, KIKI_CAN_UNDO = 2, KIKI_DRAG_ACTIVE = 4,
     KIKI_RECTANGLE_ACTIVE = 8, KIKI_PEN_ACTIVE = 16, KIKI_PEN_LIMIT = 32,
     KIKI_ANNOTATION_DRAG = 64, KIKI_TEXT_ACTIVE = 128, KIKI_TEXT_DRAFT = 256, KIKI_MOSAIC_ACTIVE = 512,
-    KIKI_SEQUENCE_ACTIVE = 1024,
+    KIKI_SEQUENCE_ACTIVE = 1024, KIKI_PICKER_ACTIVE = 2048,
 };
 
 typedef struct KikiVertex { double x, y; } KikiVertex;
@@ -106,8 +106,13 @@ typedef struct KikiCapturePreferences {
     uint32_t rgb;
     uint16_t text_size, mosaic_size, sequence_size;
     uint8_t rectangle_width, arrow_width, pen_width;
-    uint8_t tools; // Rectangle, arrow, pen, text, mosaic and sequence use bits 0 through 5.
+    uint8_t tools; // Rectangle, arrow, pen, text, mosaic, sequence and picker use bits 0 through 6.
 } KikiCapturePreferences;
+
+typedef struct KikiPickSample {
+    uint32_t rgb;
+    uint8_t present, selection_handle;
+} KikiPickSample;
 
 typedef void (*KikiHotkeyCallback)(void);
 
@@ -141,6 +146,10 @@ KikiStatus kiki_engine_drag(KikiEngine *engine, uint64_t session, uint32_t phase
 KikiStatus kiki_engine_selection(KikiEngine *engine, uint64_t session, KikiSelection *selection);
 KikiStatus kiki_engine_hover(KikiEngine *engine, uint64_t session, double x, double y,
     KikiSelection *target);
+// KIKI_PENDING means there is no active picker or the point is outside the selection.
+// A transparent pixel or display gap inside the selection has present == 0.
+KikiStatus kiki_engine_pick_sample(KikiEngine *engine, uint64_t session, double x, double y,
+    KikiPickSample *sample);
 KikiStatus kiki_engine_cancel_gesture(KikiEngine *engine, uint64_t session, uint8_t *changed);
 KikiStatus kiki_engine_edit(KikiEngine *engine, uint64_t session, uint32_t action, uint32_t display_id);
 // Sizes are in output pixels. Zero width ends the current size adjustment for undo purposes.

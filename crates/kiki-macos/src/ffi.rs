@@ -1,6 +1,6 @@
 use crate::annotations::{Annotation, Annotations, Vertex, rgb};
 use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
-use crate::document::{CapturePreferences, MAX_TEXT_UTF16};
+use crate::document::{CapturePreferences, MAX_TEXT_UTF16, PickSample};
 use crate::engine::{Engine, Status};
 use crate::platform::{
     capture,
@@ -299,7 +299,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    12
+    13
 }
 
 #[unsafe(no_mangle)]
@@ -800,6 +800,27 @@ unsafe extern "C" fn kiki_engine_hover(
             .unwrap_or_default();
         // SAFETY: The caller provided writable storage for one descriptor.
         unsafe { target.write(view) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_pick_sample(
+    engine: *mut Engine,
+    session: u64,
+    x: f64,
+    y: f64,
+    output: *mut PickSample,
+) -> Status {
+    ffi_status(|| {
+        if output.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller grants exclusive engine access on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let sample = engine.document(session)?.pick_sample(x, y)?;
+        // SAFETY: The caller provided writable storage for the sample descriptor.
+        unsafe { output.write(sample) };
         Ok(())
     })
 }

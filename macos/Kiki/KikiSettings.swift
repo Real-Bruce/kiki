@@ -187,13 +187,20 @@ struct KikiSettings: View {
                             .toggleStyle(.switch)
                         }
                     }
+                    Toggle(isOn: Binding(
+                        get: { preferences.values.screenshot.pickerEnabled },
+                        set: { value in preferences.update { $0.screenshot.pickerEnabled = value } }
+                    )) {
+                        Label { Text(CaptureAction.picker.label) } icon: { CaptureActionIcon(action: .picker) }
+                    }
+                    .toggleStyle(.switch)
                 }
                 Toggle("显示操作提示", isOn: Binding(
                     get: { preferences.values.screenshot.showsHints },
                     set: { value in preferences.update { $0.screenshot.showsHints = value } }
                 )).toggleStyle(.switch)
             }
-            if screenshot.tools != 0 {
+            if DrawingTool.allCases.contains(where: screenshot.includes) {
                 Section("默认标注样式") {
                     if DrawingTool.allCases.contains(where: { $0.sizeParameter.usesPalette && screenshot.includes($0) }) {
                         LabeledContent("标注颜色") {
@@ -335,6 +342,9 @@ struct KikiSettings: View {
                 if preferences.values.screenshot.includes(.sequence) {
                     Text("单击插入下一个编号，拖动已有编号可移动。滚轮和直径滑块用于调整大小。")
                 }
+                if preferences.values.screenshot.pickerEnabled {
+                    Text("使用取色工具时，每按一次 Shift 切换格式，单击复制当前颜色。")
+                }
             }
         }
     }
@@ -382,7 +392,7 @@ private struct ToolbarPreview: View {
         let actions = CaptureAction.toolbar(for: preferences)
         HStack(spacing: 3) {
             ForEach(actions, id: \.self) { action in
-                if action == .pin || action == .cancel || (action == .undo && actions.first != .undo) {
+                if CaptureAction.hasDivider(before: action, in: actions) {
                     Divider().frame(height: 13).padding(.horizontal, 2)
                 }
                 CaptureActionIcon(action: action)

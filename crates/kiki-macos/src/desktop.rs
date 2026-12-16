@@ -181,6 +181,27 @@ impl Desktop {
             .ok_or(Status::Invalid)
     }
 
+    pub(crate) fn color_at(&self, x: f64, y: f64) -> Option<u32> {
+        let frame = self
+            .frames
+            .iter()
+            .find(|frame| frame.bounds.contains(x, y))?;
+        let (sx, sy) = frame.scales();
+        // A point belongs to the native pixel cell under it, even in a mixed-scale selection.
+        let column = (((x - frame.bounds.left) * sx) as usize).min(frame.width as usize - 1);
+        let row = (((y - frame.bounds.top) * sy) as usize).min(frame.height as usize - 1);
+        let offset = row * frame.row_bytes as usize + column * 4;
+        let &[b, g, r, alpha] = frame.bytes.get(offset..offset + 4)? else {
+            return None;
+        };
+        let alpha = u32::from(alpha);
+        if alpha == 0 {
+            return None;
+        }
+        let channel = |value: u8| ((u32::from(value) * 255 + alpha / 2) / alpha).min(255) as u8;
+        Some(u32::from_be_bytes([0, channel(r), channel(g), channel(b)]))
+    }
+
     pub(crate) fn plan(&self, selection: PixelRect) -> Option<Plan> {
         selection.size()?;
         let selected = logical_rect(selection);
@@ -466,6 +487,28 @@ mod tests {
     fn pixel(bytes: &[u8], width: usize, x: usize, y: usize) -> &[u8] {
         let offset = (y * width + x) * 4;
         &bytes[offset..offset + 4]
+    }
+
+    #[test]
+    fn picker_reads_native_pixel_cells_and_skips_transparent_pixels() {
+        let left = PointRect::from_size(-2., 0., 2., 2.).unwrap();
+        let right = PointRect::from_size(1., 0., 2., 2.).unwrap();
+        let desktop = Desktop::new(
+            vec![
+                frame(1, left, 2, 2, |x, _| {
+                    if x == 0 { [16, 32, 64, 128] } else { [0; 4] }
+                }),
+                frame(2, right, 4, 4, |x, y| [10 + x as u8, 20 + y as u8, 30, 255]),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(desktop.color_at(-1.01, 0.75), Some(0x80_40_20));
+        assert_eq!(desktop.color_at(-1.0, 0.75), None);
+        assert_eq!(desktop.color_at(0.5, 0.75), None);
+        assert_eq!(desktop.color_at(1.49, 1.99), Some(0x1E_17_0A));
+        assert_eq!(desktop.color_at(1.5, 1.99), Some(0x1E_17_0B));
+        assert_eq!(desktop.color_at(3.0, 1.99), None);
     }
 
     #[test]

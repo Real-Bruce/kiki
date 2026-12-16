@@ -91,6 +91,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidResignActive(_ notification: Notification) {
         editor?.moveSelection = false
+        editor?.pickerShiftChanged(false)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -206,6 +207,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         try client.applyCapturePreferences(session: session, screenshot)
         let model = CaptureEditorModel(engine: client, session: session, frames: frames,
                                        initialDisplay: initialDisplay, preferences: screenshot, outputTasks: outputTasks)
+        model.pickerShiftChanged(NSEvent.modifierFlags.contains(.shift))
 
         for frame in frames {
             guard let screen = screens.first(where: { $0.displayID == frame.displayID }),
@@ -233,6 +235,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                 model?.perform(action, display: display)
             }
             overlay.onSpace = { [weak model] active in model?.moveSelection = active }
+            overlay.onShift = { [weak model] active in model?.pickerShiftChanged(active) }
             overlay.isEditingText = { [weak model] in model?.textDraft != nil }
             overlay.allowsTextFocus = { [weak model] in model?.controlDisplay == frame.displayID }
             overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
@@ -391,9 +394,15 @@ private final class SavePanelFormat: NSObject, NSOpenSavePanelDelegate {
 private final class FreezeWindow: NSWindow {
     var onAction: ((CaptureAction) -> Void)?
     var onSpace: ((Bool) -> Void)?
+    var onShift: ((Bool) -> Void)?
     var isEditingText: (() -> Bool)?
     var allowsTextFocus: (() -> Bool)?
     override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged { onShift?(event.modifierFlags.contains(.shift)) }
+        super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)

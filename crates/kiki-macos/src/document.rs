@@ -19,6 +19,14 @@ use crate::platform::text::TextLayout;
 
 pub(crate) const MAX_TEXT_UTF16: usize = 16_384;
 const TEXT_STYLE_INDEX: usize = 3;
+const SELECTION_HANDLE_RADIUS: i32 = (5.0 * UNITS_PER_POINT) as i32;
+
+#[repr(C)]
+pub(crate) struct PickSample {
+    pub rgb: u32,
+    pub present: u8,
+    pub selection_handle: u8,
+}
 
 #[repr(C)]
 pub(crate) struct CapturePreferences {
@@ -106,7 +114,7 @@ impl Document {
         let (min_text, max_text) = CaptureParameter::TextSize.bounds();
         let (min_mosaic, max_mosaic) = CaptureParameter::MosaicSize.bounds();
         let (min_sequence, max_sequence) = CaptureParameter::SequenceSize.bounds();
-        if preferences.tools > 0b11_1111
+        if preferences.tools > 0b111_1111
             || preferences.rgb > 0xFF_FF_FF
             || !widths
                 .iter()
@@ -161,7 +169,7 @@ impl Document {
                 self.click_target = None;
                 self.pen_limit = false;
                 self.editor.finish_parameter_adjustment();
-                let radius = (5.0 * UNITS_PER_POINT) as i32;
+                let radius = SELECTION_HANDLE_RADIUS;
                 let resize_selection = self.selection.resize_at(point, radius).is_some();
                 let inside_selection = self
                     .selection
@@ -457,6 +465,27 @@ impl Document {
         self.desktop.plan(self.selection.rect?)
     }
 
+    pub(crate) fn pick_sample(&self, x: f64, y: f64) -> Result<PickSample, Status> {
+        if self.editor.tool != Tool::Picker || self.editing_in_progress() {
+            return Err(Status::Pending);
+        }
+        let point = desktop_point(x, y)?;
+        let selection = self.selection.rect.ok_or(Status::Pending)?;
+        if !logical_rect(selection).contains(x, y) {
+            return Err(Status::Pending);
+        }
+        let color = self.desktop.color_at(x, y);
+        Ok(PickSample {
+            rgb: color.unwrap_or_default(),
+            present: u8::from(color.is_some()),
+            selection_handle: u8::from(
+                self.selection
+                    .handle_at(point, SELECTION_HANDLE_RADIUS)
+                    .is_some(),
+            ),
+        })
+    }
+
     fn annotation_hit(&self, point: PixelPoint) -> Result<Option<ObjectHit>, Status> {
         let Some(layout) = self.plan().map(|plan| plan.layout) else {
             return Ok(None);
@@ -561,6 +590,7 @@ impl Document {
             8 => self.toggle_tool(Tool::Text, 8)?,
             9 => self.toggle_tool(Tool::Mosaic, 16)?,
             10 => self.toggle_tool(Tool::Sequence, 32)?,
+            11 => self.toggle_tool(Tool::Picker, 64)?,
             _ => return Err(Status::Invalid),
         }
         Ok(())
@@ -735,6 +765,7 @@ impl Document {
             | (u32::from(self.text_draft.is_some()) << 8)
             | (u32::from(self.editor.tool == Tool::Mosaic) << 9)
             | (u32::from(self.editor.tool == Tool::Sequence) << 10)
+            | (u32::from(self.editor.tool == Tool::Picker) << 11)
     }
 
     pub(crate) fn annotations(&self, layout: RenderLayout) -> Result<Annotations, Status> {

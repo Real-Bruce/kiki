@@ -3,12 +3,21 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction {
-    case rectangle, arrow, pen, text, mosaic, sequence, undo, pin, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, mosaic, sequence, picker, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .undo, .pin, .save, .copy, .cancel]
+    static let toolbar: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker, .undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
-        toolbar.filter { $0.drawingTool.map(preferences.includes) ?? true }
+        toolbar.filter { $0 == .picker ? preferences.pickerEnabled : $0.drawingTool.map(preferences.includes) ?? true }
+    }
+
+    static func hasDivider(before action: Self, in actions: [Self]) -> Bool {
+        guard action != actions.first else { return false }
+        switch action {
+        case .picker, .pin, .cancel: return true
+        case .undo: return !actions.contains(.picker)
+        default: return false
+        }
     }
 
     var drawingTool: DrawingTool? {
@@ -31,6 +40,7 @@ enum CaptureAction {
         case .text: return KIKI_TEXT_ACTIVE
         case .mosaic: return KIKI_MOSAIC_ACTIVE
         case .sequence: return KIKI_SEQUENCE_ACTIVE
+        case .picker: return KIKI_PICKER_ACTIVE
         default: return 0
         }
     }
@@ -43,6 +53,7 @@ enum CaptureAction {
         case .text: return "文字"
         case .mosaic: return "马赛克"
         case .sequence: return "编号"
+        case .picker: return "取色"
         case .undo: return "撤销（⌘Z）"
         case .pin: return "贴图（⇧⌘P）"
         case .save: return "保存（⌘S）"
@@ -61,6 +72,7 @@ enum CaptureAction {
         case .pen: return "scribble"
         case .text, .mosaic: return nil
         case .sequence: return "1.circle"
+        case .picker: return "eyedropper"
         case .undo: return "arrow.uturn.backward"
         case .pin: return "pin"
         case .save: return "square.and.arrow.down"
@@ -152,6 +164,26 @@ private struct MosaicRenderKey: Equatable {
     let regions: [MosaicRegion]
 }
 
+enum PickerFormat: Equatable {
+    case hex, rgb
+
+    var toggled: Self { self == .hex ? .rgb : .hex }
+    var title: String { self == .hex ? "HEX" : "RGB" }
+
+    func encode(_ color: UInt32) -> String {
+        switch self {
+        case .hex: return String(format: "#%06X", color)
+        case .rgb: return "RGB(\(color >> 16), \((color >> 8) & 255), \(color & 255))"
+        }
+    }
+}
+
+struct PickerReadout: Equatable {
+    let point: CGPoint
+    let display: UInt32
+    let rgb: UInt32?
+}
+
 @MainActor
 final class CaptureEditorModel: ObservableObject {
     @Published private(set) var selection: CGRect?
@@ -161,6 +193,9 @@ final class CaptureEditorModel: ObservableObject {
     @Published private(set) var controlDisplay: UInt32
     @Published private(set) var outputMessage: String?
     @Published private(set) var mosaicPreview: MosaicPreview?
+    @Published private(set) var pickerReadout: PickerReadout?
+    @Published private(set) var pickerFormat = PickerFormat.hex
+    @Published private(set) var pickerNotice: String?
     @Published private(set) var busy = false {
         didSet { onBusyChange?(busy) }
     }
@@ -181,6 +216,13 @@ final class CaptureEditorModel: ObservableObject {
     var onTextSizeChanged: ((UInt16) -> Void)?
     var onMosaicSizeChanged: ((UInt16) -> Void)?
     var onSequenceSizeChanged: ((UInt16) -> Void)?
+    var publishPickedColor: (String) -> Bool = { text in
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string) else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
+    }
     private let outputTasks: OutputTasks
     private var outputTask: Task<Void, Never>?
     private var mosaicTask: Task<Void, Never>?
@@ -188,6 +230,8 @@ final class CaptureEditorModel: ObservableObject {
     private var mosaicRenderRequested = false
     private var pendingMosaic: (MosaicRenderKey, CaptureExport)?
     private var sizeScroll = PixelScroll()
+    private var isShiftDown = false
+    private var pickerPress: (start: CGPoint, moved: Bool)?
     private weak var textInput: CaptureTextView?
 
     var layout: KikiRenderLayout { annotations?.layout ?? KikiRenderLayout() }
@@ -203,6 +247,7 @@ final class CaptureEditorModel: ObservableObject {
     var hasTextTool: Bool { flags & KIKI_TEXT_ACTIVE != 0 }
     var hasMosaicTool: Bool { flags & KIKI_MOSAIC_ACTIVE != 0 }
     var hasSequenceTool: Bool { flags & KIKI_SEQUENCE_ACTIVE != 0 }
+    var hasPickerTool: Bool { flags & KIKI_PICKER_ACTIVE != 0 }
     var hasSizeParameter: Bool { hasStrokeTool || hasTextTool || hasMosaicTool || hasSequenceTool }
     var sizeParameter: AnnotationSize {
         if hasMosaicTool { return .mosaic }
@@ -246,6 +291,7 @@ final class CaptureEditorModel: ObservableObject {
 
     func drag(_ phase: Int, point: CGPoint) {
         guard !busy else { return }
+        if handlePickerGesture(phase, at: point) { return }
         if textDraft != nil {
             guard phase == KIKI_DRAG_BEGIN, finishTextEditing() else { return }
         }
@@ -254,6 +300,8 @@ final class CaptureEditorModel: ObservableObject {
                 finishSizeAdjustment()
                 outputMessage = nil
                 windowPreview = nil
+                pickerReadout = nil
+                pickerNotice = nil
             }
             try engine.drag(session: session, phase: phase, point: point, moveSelection: moveSelection)
             try refresh()
@@ -262,6 +310,7 @@ final class CaptureEditorModel: ObservableObject {
                     let underPointer = frames.first { $0.bounds.contains(point) && $0.bounds.intersects(selection) }
                     let intersecting = frames.first { $0.bounds.intersects(selection) }
                     if let host = underPointer ?? intersecting { controlDisplay = host.displayID }
+                    if hasPickerTool, let underPointer { hover(at: point, display: underPointer.displayID) }
                 } else if let display = frames.first(where: { $0.bounds.contains(point) }) {
                     hover(at: point, display: display.displayID)
                 }
@@ -280,7 +329,17 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func hover(at point: CGPoint?, display: UInt32) {
-        guard !busy, flags & KIKI_DRAG_ACTIVE == 0, selection == nil else { return }
+        guard !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        if hasPickerTool, selection != nil {
+            if let point {
+                let sample = try? engine.pickSample(session: session, at: point)
+                updatePickerReadout(sample, at: point, display: display)
+            } else if pickerReadout?.display == display {
+                pickerReadout = nil
+                pickerNotice = nil
+            }
+        }
+        guard selection == nil else { return }
         if let point {
             hoverDisplay = display
             if controlDisplay != display { controlDisplay = display }
@@ -293,12 +352,63 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func cancelGesture() -> Bool {
+        if pickerPress != nil {
+            pickerPress = nil
+            return true
+        }
         guard engine.cancelGesture(session: session) else { return false }
         textDraft = nil
         textInput = nil
         outputMessage = nil
         try? refresh()
         return true
+    }
+
+    func pickerShiftChanged(_ isPressed: Bool) {
+        guard isPressed != isShiftDown else { return }
+        isShiftDown = isPressed
+        guard isPressed, hasPickerTool, !busy else { return }
+        pickerFormat = pickerFormat.toggled
+        pickerNotice = nil
+    }
+
+    private func handlePickerGesture(_ phase: Int, at point: CGPoint) -> Bool {
+        guard hasPickerTool else { return false }
+        if phase == KIKI_DRAG_BEGIN {
+            guard !moveSelection, let sample = try? engine.pickSample(session: session, at: point),
+                  sample.selection_handle == 0 else { return false }
+            pickerPress = (point, false)
+            updatePickerReadout(sample, at: point, display: pickerDisplay(at: point))
+            return true
+        }
+        guard var press = pickerPress else { return false }
+        press.moved = press.moved || abs(point.x - press.start.x) > 4 || abs(point.y - press.start.y) > 4
+        let sample = try? engine.pickSample(session: session, at: point)
+        updatePickerReadout(sample, at: point, display: pickerDisplay(at: point))
+        if phase == KIKI_DRAG_END {
+            pickerPress = nil
+            if !press.moved, let color = pickerReadout?.rgb {
+                let copied = publishPickedColor(pickerFormat.encode(color))
+                pickerNotice = copied ? "颜色已复制" : "复制失败，请单击重试"
+            }
+        } else {
+            pickerPress = press
+        }
+        return true
+    }
+
+    private func pickerDisplay(at point: CGPoint) -> UInt32 {
+        frames.first { $0.bounds.contains(point) }?.displayID ?? controlDisplay
+    }
+
+    private func updatePickerReadout(_ sample: KikiPickSample?, at point: CGPoint, display: UInt32) {
+        let readout = sample.map {
+            PickerReadout(point: point, display: display, rgb: $0.present == 0 ? nil : $0.rgb)
+        }
+        if pickerReadout != readout {
+            pickerReadout = readout
+            pickerNotice = nil
+        }
     }
 
     func connectTextInput(_ view: CaptureTextView, draftID: UUID) {
@@ -492,6 +602,7 @@ final class CaptureEditorModel: ObservableObject {
         case .text: command = KIKI_TEXT
         case .mosaic: command = KIKI_MOSAIC
         case .sequence: command = KIKI_SEQUENCE
+        case .picker: command = KIKI_PICKER
         case .undo: command = KIKI_UNDO
         case .redo: command = KIKI_REDO
         case .delete: command = KIKI_DELETE
@@ -500,8 +611,15 @@ final class CaptureEditorModel: ObservableObject {
         }
         do {
             let target = display ?? controlDisplay
+            let wasPicking = hasPickerTool
             try engine.edit(session: session, action: command, display: target)
             try refresh()
+            if wasPicking != hasPickerTool || action == .fullScreen {
+                pickerPress = nil
+                pickerReadout = nil
+                pickerNotice = nil
+                if !wasPicking && hasPickerTool { pickerFormat = .hex }
+            }
             if action == .fullScreen {
                 windowPreview = nil
                 controlDisplay = target
@@ -610,9 +728,18 @@ struct CaptureEditor: View {
             canvas(colorScheme: colorScheme)
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
-                onHover: { point in model.hover(at: point.map(desktopPoint), display: frame.displayID) },
+                canBeginDrag: { !model.hasPickerTool || activeToolbarBounds?.contains($0) != true },
+                onHover: { point in
+                    let overToolbar = model.hasPickerTool && point.map {
+                        activeToolbarBounds?.contains($0) == true
+                    } == true
+                    model.hover(at: overToolbar ? nil : point.map(desktopPoint), display: frame.displayID)
+                },
                 onScroll: model.scrollSize
             )
+            if !model.busy, let readout = model.pickerReadout, readout.display == frame.displayID {
+                pickerBubble(readout)
+            }
             if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
                 let bounds = localRect(selection.intersection(frame.bounds))
@@ -657,6 +784,57 @@ struct CaptureEditor: View {
                     .allowsHitTesting(false)
             }
         }.ignoresSafeArea()
+    }
+
+    private var activeToolbarBounds: CGRect? {
+        guard model.controlDisplay == frame.displayID, model.flags & KIKI_DRAG_ACTIVE == 0,
+              let selection = model.selection, selection.intersects(frame.bounds) else { return nil }
+        return toolbarFrame(around: localRect(selection.intersection(frame.bounds)))
+    }
+
+    private func pickerBubble(_ readout: PickerReadout) -> some View {
+        let pointer = localRect(CGRect(origin: readout.point, size: .zero)).origin
+        let size = CGSize(width: min(212, safeArea.width), height: min(54, safeArea.height))
+        let gap: CGFloat = 16
+        let candidates = [
+            CGPoint(x: pointer.x + gap, y: pointer.y + gap),
+            CGPoint(x: pointer.x + gap, y: pointer.y - gap - size.height),
+            CGPoint(x: pointer.x - gap - size.width, y: pointer.y + gap),
+            CGPoint(x: pointer.x - gap - size.width, y: pointer.y - gap - size.height),
+        ]
+        let toolbar = activeToolbarBounds
+        let position = candidates.first {
+            let rect = CGRect(origin: $0, size: size)
+            return safeArea.contains(rect) && toolbar?.intersects(rect) != true
+        } ?? CGPoint(
+            x: min(max(safeArea.minX, pointer.x + gap), safeArea.maxX - size.width),
+            y: min(max(safeArea.minY, pointer.y + gap), safeArea.maxY - size.height)
+        )
+        let value = readout.rgb.map(model.pickerFormat.encode) ?? "无像素"
+        let hint = model.pickerNotice ?? (readout.rgb == nil
+            ? "Shift 切换 \(model.pickerFormat.toggled.title)"
+            : "单击复制 · Shift 切换 \(model.pickerFormat.toggled.title)")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if let rgb = readout.rgb {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color(rgb: rgb))
+                        .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary.opacity(0.28)) }
+                        .frame(width: 19, height: 19)
+                        .accessibilityHidden(true)
+                }
+                Text(value).font(.system(.body, design: .monospaced))
+            }
+            Text(hint).font(.caption).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(width: size.width, height: size.height, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.15)) }
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        .position(x: position.x + size.width / 2, y: position.y + size.height / 2)
+        .allowsHitTesting(false)
     }
 
     func canvas(colorScheme: ColorScheme) -> some View {
@@ -726,7 +904,7 @@ struct CaptureEditor: View {
         let buttonWidth = min(35, max(20, (safeArea.width - decorations) / CGFloat(count)))
         return HStack(spacing: 2) {
             ForEach(model.toolbarActions, id: \.self) { action in
-                if action == .pin || action == .cancel || (action == .undo && model.toolbarActions.first != .undo) {
+                if CaptureAction.hasDivider(before: action, in: model.toolbarActions) {
                     Divider().frame(height: 18).padding(.horizontal, 2)
                 }
                 Button { model.perform(action) } label: {
@@ -813,7 +991,9 @@ struct CaptureEditor: View {
     }
 
     private var toolbarDecorations: CGFloat {
-        let dividers = model.toolbarActions.first == .undo ? 2 : 3
+        let dividers = model.toolbarActions.filter {
+            CaptureAction.hasDivider(before: $0, in: model.toolbarActions)
+        }.count
         return CGFloat((model.toolbarActions.count - 1) * 2 + dividers * 7 + 14)
     }
 
@@ -1006,6 +1186,7 @@ extension Color {
 
 private struct SelectionPointer: NSViewRepresentable {
     let onDrag: (Int, CGPoint) -> Void
+    let canBeginDrag: (CGPoint) -> Bool
     let onHover: (CGPoint?) -> Void
     let onScroll: (NSEvent) -> Bool
 
@@ -1017,21 +1198,34 @@ private struct SelectionPointer: NSViewRepresentable {
 
     func updateNSView(_ view: PointerView, context: Context) {
         view.onDrag = onDrag
+        view.canBeginDrag = canBeginDrag
         view.onHover = onHover
         view.onScroll = onScroll
     }
 
     final class PointerView: NSView {
         var onDrag: ((Int, CGPoint) -> Void)?
+        var canBeginDrag: ((CGPoint) -> Bool)?
         var onHover: ((CGPoint?) -> Void)?
         var onScroll: ((NSEvent) -> Bool)?
         private var hoverArea: NSTrackingArea?
+        private var isDragging = false
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-        override func mouseDown(with event: NSEvent) { send(KIKI_DRAG_BEGIN, event) }
-        override func mouseDragged(with event: NSEvent) { send(KIKI_DRAG_UPDATE, event) }
-        override func mouseUp(with event: NSEvent) { send(KIKI_DRAG_END, event) }
+        override func mouseDown(with event: NSEvent) {
+            guard let point = localPoint(event), canBeginDrag?(point) != false else { return }
+            isDragging = true
+            onDrag?(KIKI_DRAG_BEGIN, point)
+        }
+        override func mouseDragged(with event: NSEvent) {
+            if isDragging { send(KIKI_DRAG_UPDATE, event) }
+        }
+        override func mouseUp(with event: NSEvent) {
+            guard isDragging else { return }
+            isDragging = false
+            send(KIKI_DRAG_END, event)
+        }
         override func scrollWheel(with event: NSEvent) {
             if onScroll?(event) != true { super.scrollWheel(with: event) }
         }

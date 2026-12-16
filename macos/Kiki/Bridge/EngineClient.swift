@@ -200,7 +200,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 12, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 13, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -270,6 +270,14 @@ final class RustEngineClient: EngineClient {
         var rect = KikiSelection()
         try EngineFailure.check(kiki_engine_hover(handle, session, point.x, point.y, &rect))
         return rect.bounds
+    }
+
+    func pickSample(session: UInt64, at point: CGPoint) throws -> KikiPickSample? {
+        var sample = KikiPickSample()
+        let status = kiki_engine_pick_sample(handle, session, point.x, point.y, &sample)
+        if status == KIKI_PENDING { return nil }
+        try EngineFailure.check(status)
+        return sample
     }
 
     func cancelGesture(session: UInt64) -> Bool {

@@ -99,6 +99,11 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
 
     func includes(_ tool: DrawingTool) -> Bool { tools & tool.rawValue != 0 }
 
+    var pickerEnabled: Bool {
+        get { tools & 64 != 0 }
+        set { if newValue { tools |= 64 } else { tools &= ~64 } }
+    }
+
     mutating func set(_ tool: DrawingTool, enabled: Bool) {
         if enabled { tools |= tool.rawValue } else { tools &= ~tool.rawValue }
     }
@@ -128,14 +133,14 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     }
 
     var valid: Bool {
-        tools <= 63 && color <= 0xFFFFFF
+        tools <= 127 && color <= 0xFFFFFF
             && DrawingTool.allCases.allSatisfy { $0.sizeParameter.range.contains(self[size: $0]) }
             && Self.cornerRadiusRange.contains(Int(cornerRadius))
     }
 }
 
 struct KikiPreferences: Codable, Equatable, Sendable {
-    static let currentVersion = 4
+    static let currentVersion = 5
     var version = Self.currentVersion
     var screenshot = ScreenshotPreferences()
     var appearance = KikiAppearance.system

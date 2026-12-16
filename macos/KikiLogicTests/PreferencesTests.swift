@@ -311,7 +311,7 @@ struct PreferencesTests {
         await store.flush()
     }
 
-    @Test func versionThreeKeepsMosaicAndDefaultsSequenceOff() async throws {
+    @Test func versionThreeKeepsMosaicAndDefaultsNewToolsOff() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = PreferencesFile(directory: directory)
@@ -328,9 +328,13 @@ struct PreferencesTests {
         #expect(store.values.screenshot.includes(.mosaic))
         #expect(store.values.screenshot.mosaicSize == 18)
         #expect(!store.values.screenshot.includes(.sequence))
+        #expect(!store.values.screenshot.pickerEnabled)
         #expect(store.values.screenshot.sequenceSize == 28)
         #expect(!CaptureAction.toolbar(for: store.values.screenshot).contains(.sequence))
-        store.update { $0.screenshot.set(.sequence, enabled: true) }
+        store.update {
+            $0.screenshot.set(.sequence, enabled: true)
+            $0.screenshot.pickerEnabled = true
+        }
         let slider = SettingsSizeSlider.Control(parameter: .annotation(.sequence), preferences: store)
         slider.doubleValue = 43
         slider.sizeChanged(slider)
@@ -339,11 +343,15 @@ struct PreferencesTests {
         let reopened = PreferencesStore(storage: file)
         await reopened.load()
         #expect(reopened.values.screenshot.sequenceSize == 44)
-        #expect(CaptureAction.toolbar(for: reopened.values.screenshot) ==
-                [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .undo, .pin, .save, .copy, .cancel])
+        let actions = CaptureAction.toolbar(for: reopened.values.screenshot)
+        #expect(actions == [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker, .undo, .pin, .save, .copy, .cancel])
+        #expect(reopened.values.screenshot.pickerEnabled)
+        #expect(CaptureAction.hasDivider(before: .picker, in: actions))
+        #expect(!CaptureAction.hasDivider(before: .undo, in: actions))
         reopened.resetScreenshot()
         #expect(reopened.values.screenshot.sequenceSize == 28)
         #expect(!reopened.values.screenshot.includes(.sequence))
+        #expect(!reopened.values.screenshot.pickerEnabled)
         await reopened.flush()
     }
 
