@@ -899,6 +899,12 @@ unsafe extern "C" fn kiki_engine_begin_editor_fixture(
             frame.bounds,
             [
                 WindowCandidate {
+                    bounds: frame.bounds,
+                    owner: 3,
+                    level: 20,
+                    alpha: 1.0,
+                },
+                WindowCandidate {
                     bounds: bounds(4.0, 4.0, 20.0, 16.0)?,
                     owner: 1,
                     level: 0,

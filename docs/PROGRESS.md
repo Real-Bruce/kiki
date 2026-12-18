@@ -1,6 +1,6 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.0**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.1**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 双平台安装包 · 2026-12-18
 
@@ -19,6 +19,8 @@ Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-18
+
+**U2-1 窗口选取回归**　用户反馈悬停无法识别窗口，单击也无法选中，原构建号未提供。本机 Quartz 元数据中有覆盖整屏的 20 层窗口。已按指针所在屏幕跳过覆盖整屏的非普通层，保留局部面板遮挡。新增负坐标副屏用例修复前失败、修复后通过。待完整验证、构建及用户复测。
 
 **M4.4 动态工具条已通过用户复测。** 用户上次复测的固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 

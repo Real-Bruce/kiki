@@ -76,12 +76,13 @@ impl WindowTargets {
         Self { front_to_back }
     }
 
-    pub(crate) fn at(&self, x: f64, y: f64) -> Option<PointRect> {
-        // A visible menu or floating panel can cover a normal window without being a target.
-        let &(bounds, selectable) = self
-            .front_to_back
-            .iter()
-            .find(|(rect, _)| rect.contains(x, y))?;
+    pub(crate) fn at(&self, screen: PointRect, x: f64, y: f64) -> Option<PointRect> {
+        // Quartz can report a screen-sized overlay at Dock level even over ordinary
+        // windows. Skip such layers on the pointer's display, but keep local panels
+        // as blockers and full-screen normal windows as selectable targets.
+        let &(bounds, selectable) = self.front_to_back.iter().find(|(rect, selectable)| {
+            rect.contains(x, y) && (*selectable || rect.intersection(screen) != Some(screen))
+        })?;
         selectable.then_some(bounds)
     }
 }
@@ -89,6 +90,34 @@ impl WindowTargets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_overlay_does_not_hide_windows_on_a_secondary_display() {
+        let desktop = PointRect::from_size(-800.0, 0.0, 2000.0, 900.0).unwrap();
+        let screen = PointRect::from_size(-800.0, 0.0, 800.0, 600.0).unwrap();
+        let panel = PointRect::from_size(-500.0, 50.0, 100.0, 100.0).unwrap();
+        let window = PointRect::from_size(-700.0, 20.0, 900.0, 400.0).unwrap();
+        let candidate = |bounds, level| WindowCandidate {
+            bounds,
+            owner: 42,
+            level,
+            alpha: 1.0,
+        };
+        let targets = WindowTargets::new(
+            desktop,
+            [
+                candidate(screen, 20),
+                candidate(panel, 8),
+                candidate(window, 0),
+                candidate(screen, 0),
+            ],
+            7,
+            0,
+        );
+        assert_eq!(targets.at(screen, -600.0, 100.0), Some(window));
+        assert_eq!(targets.at(screen, -450.0, 100.0), None);
+        assert_eq!(targets.at(screen, -600.0, 550.0), Some(screen));
+    }
 
     #[test]
     fn frontmost_visible_window_wins_and_is_clipped_to_negative_origin_display() {
@@ -115,15 +144,15 @@ mod tests {
             0,
         );
         assert_eq!(
-            targets.at(-170.0, 100.0),
+            targets.at(display, -170.0, 100.0),
             PointRect::from_size(-300.0, -200.0, 300.0, 460.0)
         );
         assert_eq!(
-            targets.at(-420.0, 90.0),
+            targets.at(display, -420.0, 90.0),
             PointRect::from_size(-500.0, -180.0, 480.0, 620.0)
         );
-        assert_eq!(targets.at(-300.0, 20.0), None);
-        assert_eq!(targets.at(0.0, 100.0), None);
-        assert_eq!(targets.at(-1919.0, -199.0), None);
+        assert_eq!(targets.at(display, -300.0, 20.0), None);
+        assert_eq!(targets.at(display, 0.0, 100.0), None);
+        assert_eq!(targets.at(display, -1919.0, -199.0), None);
     }
 }

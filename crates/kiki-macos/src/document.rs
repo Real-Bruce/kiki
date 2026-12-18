@@ -449,15 +449,12 @@ impl Document {
     }
 
     fn target_at(&self, x: f64, y: f64) -> Option<PixelRect> {
-        if !self
+        let frame = self
             .desktop
             .frames
             .iter()
-            .any(|frame| frame.bounds.contains(x, y))
-        {
-            return None;
-        }
-        let rect = self.desktop.windows.as_ref()?.at(x, y)?;
+            .find(|frame| frame.bounds.contains(x, y))?;
+        let rect = self.desktop.windows.as_ref()?.at(frame.bounds, x, y)?;
         desktop_rect(rect).ok()
     }
 
