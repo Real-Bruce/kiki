@@ -69,6 +69,8 @@
 
 ## 开发
 
+[Windows 应用](apps/windows)是 Cargo 工作区的默认成员。[macOS 应用](apps/macos)使用独立的[构建与测试脚本](docs/MACOS_DEVELOPMENT_PLAN.md#checks)。两端共用 [kiki-core](crates/kiki-core)。以下 Windows 命令从仓库根目录运行。
+
 需要 Windows 11 x64、MSVC Build Tools、Windows SDK 和 PowerShell 7。仓库固定 **Rust 1.88.0**、**2024 edition** 并提交 `Cargo.lock`。使用 Win32、Direct2D、DirectWrite 实现原生 UI，使用 WIC 编码图片。
 
 ```powershell
@@ -80,7 +82,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，ZIP 与 SHA-256 校验文件在 `dist/`。应用版本统一来自 [VERSION](VERSION)。
+程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，ZIP 与 SHA-256 校验文件在 `dist/`。Windows 版本来自 [VERSION](VERSION)。
 
 设计、开发与验证资料按[功能模块](docs/modules/README.md)组织。修改前阅读[开发与诊断](docs/DEVELOPMENT.md)、[打包与发布](docs/RELEASING.md)和 [AGENTS.md](AGENTS.md)。工程文档使用简体中文。报告问题时请提供 Windows 版本、屏幕分辨率与缩放、复现步骤及预期结果。
 

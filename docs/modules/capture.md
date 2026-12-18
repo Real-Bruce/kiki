@@ -24,10 +24,10 @@
 | [crates/kiki-core/src/geometry.rs](../../crates/kiki-core/src/geometry.rs) | 物理坐标与边界 |
 | [crates/kiki-core/src/selection.rs](../../crates/kiki-core/src/selection.rs) | 选区与拖动 |
 | [crates/kiki-core/src/session.rs](../../crates/kiki-core/src/session.rs) | 会话与取消 |
-| [src/platform/windows/capture/mod.rs](../../src/platform/windows/capture/mod.rs) | 冻结图像捕获 |
-| [src/platform/windows/capture/window_targets.rs](../../src/platform/windows/capture/window_targets.rs) | 可见窗口识别 |
-| [src/platform/windows/editor/toolbar.rs](../../src/platform/windows/editor/toolbar.rs) | 工具条动作与布局 |
-| [src/platform/windows/editor/mod.rs](../../src/platform/windows/editor/mod.rs) | 普通截图输入路由 |
+| [apps/windows/src/platform/windows/capture/mod.rs](../../apps/windows/src/platform/windows/capture/mod.rs) | 冻结图像捕获 |
+| [apps/windows/src/platform/windows/capture/window_targets.rs](../../apps/windows/src/platform/windows/capture/window_targets.rs) | 可见窗口识别 |
+| [apps/windows/src/platform/windows/editor/toolbar.rs](../../apps/windows/src/platform/windows/editor/toolbar.rs) | 工具条动作与布局 |
+| [apps/windows/src/platform/windows/editor/mod.rs](../../apps/windows/src/platform/windows/editor/mod.rs) | 普通截图输入路由 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

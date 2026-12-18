@@ -30,22 +30,22 @@
 
 ### 工程组织与编译
 
-在同一仓库增量拆分，保留根 Windows 包、二进制名称、Windows 构建默认值和发布脚本。各目录的实际进度见[开发交接](PROGRESS.md#mac-status)。
+两个应用工程平级放在 `apps/`，Rust 库放在 `crates/`。根工作区默认构建 Windows 的 `kiki` 包，脚本仍从仓库根目录运行。各目录的实际进度见[开发交接](PROGRESS.md#mac-status)。
 
 ```text
-Cargo.toml                 根 Windows 包兼工作区入口
-src/platform/windows/      现有 Windows 实现
-crates/kiki-core/          平台无关的实现和测试，rlib
-crates/kiki-macos/         macOS 系统适配和 C 接口，staticlib
-macos/Kiki.xcodeproj/      应用目标、签名、资源与部署版本
-macos/Kiki/                SwiftUI 场景、窗口适配、桥接封装
-macos/KikiLogicTests/      无应用宿主的 Swift 单测与混合调用测试
+Cargo.toml                   Cargo 工作区与 Release 配置
+apps/windows/                Windows 应用包、构建脚本与源码
+apps/macos/Kiki.xcodeproj/   应用目标、签名、资源与部署版本
+apps/macos/Kiki/             SwiftUI 场景、窗口适配、桥接封装
+apps/macos/KikiLogicTests/   无应用宿主的 Swift 单测与混合调用测试
+crates/kiki-core/            平台无关的实现和测试，rlib
+crates/kiki-macos/           macOS 系统适配和 C 接口，staticlib
 ```
 
-- [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../src/main.rs)直接启动 Windows，[build.rs](../build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
+- [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../apps/windows/src/main.rs)直接启动 Windows，[build.rs](../apps/windows/build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
 - Windows 通过 `crate::core` 别名引用 `kiki-core`。Windows 和 Apple 的平台依赖按目标隔离。Mac 验证入口显式测试核心和 Mac 包。
 - Rust 采用 [staticlib](https://doc.rust-lang.org/reference/linkage.html#r-link.staticlib) 链接到 App。通过小型 C 头文件和模块映射导入 Swift。候选依赖为 `objc2` 及按需启用的 [ScreenCaptureKit 绑定](https://docs.rs/objc2-screen-capture-kit/latest/objc2_screen_capture_kit/)等框架绑定，用于对象生命周期、协议和回调。先实测 SDK 覆盖、最低 Rust 版本、许可与 Release 增量，再固定版本。优先用系统框架处理颜色、文字和编码。
-- 将来 Mac 版单独维护构建号、营销版本及 `macos-vX.Y.Z` 标签。现有 [Windows 发布工作流](../.github/workflows/release.yml)监听 `vX.Y.Z`，沿用根 `VERSION`。本次不建应用工程、不改工作流、不打标签。
+- Mac 版在 [Info.plist](../apps/macos/Settings/Info.plist) 单独维护构建号和营销版本，计划使用 `macos-vX.Y.Z` 标签。现有 [Windows 发布工作流](../.github/workflows/release.yml)监听 `vX.Y.Z`，沿用根 `VERSION`。
 
 ### 现有源码能复用什么
 
@@ -55,9 +55,9 @@ macos/KikiLogicTests/      无应用宿主的 Swift 单测与混合调用测试
 | [annotation](../crates/kiki-core/src/annotation.rs)、[session](../crates/kiki-core/src/session.rs) | 保留同工具直接编辑、对象层级、历史和会话代次。现有 SessionGate 仅覆盖空闲、捕获、编辑。为 Mac 增加权限、长图、输出及取消的调度状态 |
 | [image](../crates/kiki-core/src/image.rs)、[pinned](../crates/kiki-core/src/pinned.rs)、[long_image](../crates/kiki-core/src/long_image.rs) | 复用原图采样、马赛克、圆角、缩放几何、拼接和长图视口。Mac 提供像素所有权、触控板输入与原生输出 |
 | [config](../crates/kiki-core/src/config.rs) | 共享截图参数、范围、默认值与恢复逻辑。已有 Hotkey 只含 Ctrl、Alt、Shift，单独定义 Mac 键码、Command 和显示名称。Mac 配置版本独立，不覆盖 Windows 配置 |
-| [Windows 编辑器](../src/platform/windows/editor/mod.rs)、[合成](../src/platform/windows/output/composition.rs)、[绘图](../src/platform/windows/graphics/annotation.rs) | 作为行为和测试参考。命中路由、文字草稿、图形绘制与输出编排有相当部分仍在平台目录，需逐项提取纯逻辑或用 Apple API 适配 |
+| [Windows 编辑器](../apps/windows/src/platform/windows/editor/mod.rs)、[合成](../apps/windows/src/platform/windows/output/composition.rs)、[绘图](../apps/windows/src/platform/windows/graphics/annotation.rs) | 作为行为和测试参考。命中路由、文字草稿、图形绘制与输出编排有相当部分仍在平台目录，需逐项提取纯逻辑或用 Apple API 适配 |
 
-拆分前先建立 Windows 回归基线。特别检查 [rounded_frame](../src/platform/windows/editor/rounded_frame.rs) 对 `pub(crate) arc_pixel_area` 的调用，以及 `can_redo`、`Stitcher::new`、测试夹具的条件编译。把必要的生产接口明确公开，测试支持用开发依赖特性转发。依赖包不会自动继承调用方的 `cfg(test)`。
+拆分前先建立 Windows 回归基线。特别检查 [rounded_frame](../apps/windows/src/platform/windows/editor/rounded_frame.rs) 对 `pub(crate) arc_pixel_area` 的调用，以及 `can_redo`、`Stitcher::new`、测试夹具的条件编译。把必要的生产接口明确公开，测试支持用开发依赖特性转发。依赖包不会自动继承调用方的 `cfg(test)`。
 
 ## 2. Swift 与 Rust 的调用约定
 

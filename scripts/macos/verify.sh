@@ -37,7 +37,7 @@ else
     if [[ -f "$archive" ]]; then
         archive_hash="$(shasum -a 256 "$archive" | awk '{print substr($1, 1, 16)}')"
     fi
-    run 'Swift 无宿主及混合测试（Command Line Tools）' xcrun swift test --package-path "$root/macos" \
+    run 'Swift 无宿主及混合测试（Command Line Tools）' xcrun swift test --package-path "$macos_app" \
         --scratch-path "$artifacts/SwiftPM" --cache-path "$artifacts/SwiftPM/cache" \
         --config-path "$artifacts/SwiftPM/config" --security-path "$artifacts/SwiftPM/security" \
         --triple arm64-apple-macosx14.0 --disable-xctest \

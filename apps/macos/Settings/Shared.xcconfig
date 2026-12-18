@@ -5,14 +5,15 @@ MACOSX_DEPLOYMENT_TARGET = 14.0
 SWIFT_VERSION = 5.0
 SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
 ENABLE_USER_SCRIPT_SANDBOXING = NO
-SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../crates/kiki-macos/include"
+KIKI_REPO_ROOT = $(SRCROOT)/../..
+SWIFT_INCLUDE_PATHS = "$(KIKI_REPO_ROOT)/crates/kiki-macos/include"
 KIKI_RUST_PROFILE = release
 KIKI_RUST_PROFILE[config=Debug] = debug
-KIKI_RUST_LIB_DIR = $(SRCROOT)/../artifacts/macos/rust/aarch64-apple-darwin/$(KIKI_RUST_PROFILE)
+KIKI_RUST_LIB_DIR = $(KIKI_REPO_ROOT)/artifacts/macos/rust/aarch64-apple-darwin/$(KIKI_RUST_PROFILE)
 OTHER_LDFLAGS = $(inherited) "$(KIKI_RUST_LIB_DIR)/libkiki_macos.a" -framework AppKit -framework Carbon -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework Foundation -framework ImageIO -framework ScreenCaptureKit
 SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug] = $(inherited) DEBUG
 OTHER_SWIFT_FLAGS[config=Debug] = $(inherited) -Xcc -DKIKI_DEBUG
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 // The app target uses the pin exported by build-app.sh. Logic tests run independently.
-#include? "../../artifacts/macos/Signing.xcconfig"
+#include? "../../../artifacts/macos/Signing.xcconfig"

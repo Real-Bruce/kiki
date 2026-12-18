@@ -50,8 +50,8 @@
 
 **M0.2　建立可独立构建的工程**
 
-- 根 `Cargo.toml` 增加 workspace，原 Windows 包保留，M0 新增 `crates/kiki-macos`，M1 再引入 `kiki-core`。Apple 代码及依赖均按目标系统隔离。Mac 库产出 `staticlib`，若 Rust 集成测试需要再增加 `rlib`。显式指定 Apple 目标，检查锁文件中仅有必要增量。
-- 建立 `macos/Kiki.xcodeproj`、共享 `Kiki` 构建方案和 `KikiLogicTests` 无应用宿主测试方案。固定最低系统 14.0、架构 arm64，开发期稳定使用同一 Bundle ID。签名设置与个人证书分离。Debug 和 Release 分别链接对应 Rust 静态库，声明头文件、module map、库路径、系统框架以及构建依赖，测试 Rust 改动后增量链接是否更新。
+- 根 `Cargo.toml` 管理工作区，默认成员是 `apps/windows` 的 `kiki` 包。M0 新增 `crates/kiki-macos`，M1 再引入 `kiki-core`。Apple 代码及依赖均按目标系统隔离。Mac 库产出 `staticlib`，若 Rust 集成测试需要再增加 `rlib`。显式指定 Apple 目标，检查锁文件中仅有必要增量。
+- 建立 `apps/macos/Kiki.xcodeproj`、共享 `Kiki` 构建方案和 `KikiLogicTests` 无应用宿主测试方案。固定最低系统 14.0、架构 arm64，开发期稳定使用同一 Bundle ID。签名设置与个人证书分离。Debug 和 Release 分别链接对应 Rust 静态库，声明头文件、module map、库路径、系统框架以及构建依赖，测试 Rust 改动后增量链接是否更新。
 - 新建 `scripts/macos/verify.sh`、`scripts/macos/build-app.sh`。前者执行[第 10 节](#checks)并输出各步骤结果，后者构建并复制完整应用到全新交付目录。命令行与 Xcode 共用构建约定。脚本失败返回非零，产物、缓存、个人配置全部放在忽略目录或构建目录。两个脚本均不启动产品。
 
 **M0.3　桥接协议与生命周期**
@@ -74,8 +74,8 @@
 **M1.1　共享核心独立提交**
 
 1. 整体迁出 `src/core` 下的 geometry、display、selection、session、annotation、config、image、pinned、long_image，组织为 `crates/kiki-core`。先保持算法与命名，Windows 入口可用 `use kiki_core as core` 保留 `crate::core` 路径。在新包根处理原有内部路径，更新受影响的模块文档和源码链接。
-2. 核查 [圆角预览](../src/platform/windows/editor/rounded_frame.rs)调用的 `arc_pixel_area` 跨包可见性。`Editor::can_redo`、`begin`、`Stitcher::new/image`、`thumbnail`、`fixture` 当前有测试或 diagnostics 条件。用明确的测试支持特性和开发依赖解决跨包单测可见性，转发 diagnostics，正常 Release 不带测试夹具。
-3. 比对抽取前后的测试清单与输出夹具。Windows 的 `--workspace` 仍会包含 Mac 包，仅设置默认成员不够。验证根 Windows 目标和 `--bin kiki` 保持可用。不能运行的 Windows 检查单列，继续 Mac 独立工作。
+2. 核查 [圆角预览](../apps/windows/src/platform/windows/editor/rounded_frame.rs)调用的 `arc_pixel_area` 跨包可见性。`Editor::can_redo`、`begin`、`Stitcher::new/image`、`thumbnail`、`fixture` 当前有测试或 diagnostics 条件。用明确的测试支持特性和开发依赖解决跨包单测可见性，转发 diagnostics，正常 Release 不带测试夹具。
+3. 比对抽取前后的测试清单与输出夹具。Windows 的 `--workspace` 仍会包含 Mac 包，仅设置默认成员不够。验证从仓库根目录默认构建 Windows 应用和指定 `--bin kiki` 都可用。不能运行的 Windows 检查单列，继续 Mac 独立工作。
 
 **M1.2　会话和单屏框选**
 
@@ -172,8 +172,7 @@
 set -euo pipefail
 export MACOSX_DEPLOYMENT_TARGET=14.0
 target=aarch64-apple-darwin
-packages=(-p kiki-macos)
-# 从 M1.1 起改成 packages=(-p kiki-core -p kiki-macos)
+packages=(-p kiki-core -p kiki-macos)
 cargo fmt --all -- --check
 cargo clippy "${packages[@]}" --target "$target" --all-targets --locked -- -D warnings
 cargo clippy "${packages[@]}" --target "$target" --all-targets --all-features --locked -- -D warnings
@@ -188,7 +187,7 @@ cargo build -p kiki-macos --target "$target" --release --locked
 set -euo pipefail
 export MACOSX_DEPLOYMENT_TARGET=14.0
 derived="$PWD/artifacts/macos/DerivedData"
-common=(-project macos/Kiki.xcodeproj -destination 'platform=macOS,arch=arm64'
+common=(-project apps/macos/Kiki.xcodeproj -destination 'platform=macOS,arch=arm64'
         -derivedDataPath "$derived" ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=14.0)
 xcodebuild "${common[@]}" -scheme KikiLogicTests -configuration Debug test
 xcodebuild "${common[@]}" -scheme Kiki -configuration Release build

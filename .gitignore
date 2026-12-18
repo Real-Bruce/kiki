@@ -1,7 +1,7 @@
 /target/
 /dist/
 /artifacts/
-/macos/.build/
+/apps/macos/.build/
 /.local/
 /.vs/
 /.idea/

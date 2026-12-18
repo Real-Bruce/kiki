@@ -19,7 +19,7 @@
 		9DECAB6CF42A40A4A002F41C /* CaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KikiLogicTests/CaptureTests.swift"; sourceTree = "<group>";};
 		577FA54A0DC3D3270AEC32D4 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Settings/Shared.xcconfig"; sourceTree = "<group>";};
 		9AC3B5AD93CBC0305C62F78F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Settings/Info.plist"; sourceTree = "<group>";};
-		C693279643B8CD5D248172D9 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../LICENSE"; sourceTree = "<group>";};
+		C693279643B8CD5D248172D9 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../../LICENSE"; sourceTree = "<group>";};
 		888D75F91BB5F97405EF2302 /* kiki.app */ = {isa = PBXFileReference; lastKnownFileType = wrapper.application; path = "kiki.app"; sourceTree = "BUILT_PRODUCTS_DIR";};
 		A4024BEB9E2ECF8135480F0C /* KikiLogicTests.xctest */ = {isa = PBXFileReference; lastKnownFileType = wrapper.cfbundle; path = "KikiLogicTests.xctest"; sourceTree = "BUILT_PRODUCTS_DIR";};
 		6E887301BCE84124A35F0501 /* Kiki.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "Settings/Kiki.icns"; sourceTree = "<group>";};
@@ -72,8 +72,8 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		08FA2FB2AAFDE2B5F9E1C438 /* Kiki Rust */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build Rust static library"; outputPaths = ("$(KIKI_RUST_LIB_DIR)/libkiki_macos.a",); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "/bin/bash \"$SRCROOT/../scripts/macos/xcode-rust.sh\"";};
-		A166B0DF1CCA676564395B83 /* KikiLogicTests Rust */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build Rust static library"; outputPaths = ("$(KIKI_RUST_LIB_DIR)/libkiki_macos.a",); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "/bin/bash \"$SRCROOT/../scripts/macos/xcode-rust.sh\"";};
+		08FA2FB2AAFDE2B5F9E1C438 /* Kiki Rust */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build Rust static library"; outputPaths = ("$(KIKI_RUST_LIB_DIR)/libkiki_macos.a",); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "/bin/bash \"$KIKI_REPO_ROOT/scripts/macos/xcode-rust.sh\"";};
+		A166B0DF1CCA676564395B83 /* KikiLogicTests Rust */ = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build Rust static library"; outputPaths = ("$(KIKI_RUST_LIB_DIR)/libkiki_macos.a",); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "/bin/bash \"$KIKI_REPO_ROOT/scripts/macos/xcode-rust.sh\"";};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXNativeTarget section */

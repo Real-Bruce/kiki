@@ -69,6 +69,8 @@ Follow the system theme or choose light or dark mode.
 
 ## Development
 
+The [Windows app](apps/windows) is the default Cargo workspace member. The [macOS app](apps/macos) has its own [build and test scripts](docs/MACOS_DEVELOPMENT_PLAN.md#checks). Both apps use [kiki-core](crates/kiki-core). Run the Windows commands below from the repository root.
+
 Build on Windows 11 x64 with MSVC Build Tools, the Windows SDK, and PowerShell 7. The repository pins **Rust 1.88.0**, uses **Rust 2024**, and commits `Cargo.lock`. The native UI uses Win32, Direct2D, and DirectWrite; image encoding uses WIC.
 
 ```powershell
@@ -80,7 +82,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`; portable packages and SHA-256 checksums go to `dist/`. The application version comes from [VERSION](VERSION).
+The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Portable packages and SHA-256 checksums go to `dist/`. The Windows version comes from [VERSION](VERSION).
 
 Design, implementation, and validation guides are organized [by module](docs/modules/README.md). See [development and diagnostics](docs/DEVELOPMENT.md), [packaging and releases](docs/RELEASING.md), and [AGENTS.md](AGENTS.md) before contributing. Engineering documents are maintained in Simplified Chinese. When reporting a bug, include your Windows version, display resolution and scaling, reproduction steps, and expected behavior.
 

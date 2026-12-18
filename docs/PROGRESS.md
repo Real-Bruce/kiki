@@ -4,11 +4,13 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 <a id="mac-status"></a>
 
-## macOS 版开发交接 · 2026-12-16
+## macOS 版开发交接 · 2026-12-18
 
 **M4.4 动态工具条已通过用户复测。** 当前固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
 macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
+
+2026-12-18 在 `macos` 分支将应用工程移至 [apps/windows](../apps/windows) 和 [apps/macos](../apps/macos)。根 Cargo 工作区默认构建 Windows，保留两端脚本入口、版本和输出目录。Rust 默认和全特性各通过 65 项，Xcode 无宿主测试重跑 61 项通过。Windows 目标类型检查与严格 Clippy 通过，原生编译和 ZIP 待 Windows 环境验证。[迁移与检查记录](validation/engineering/apps-layout.md)
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
@@ -35,7 +37,7 @@ macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
-本机为 arm64、macOS 27.0.1，默认工具链为 Command Line Tools。完整 Xcode 27.2 已安装，可在构建进程设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 使用 Swift 6.4.2 和 SDK 27.2。固定版 Rust 安装在仓库忽略的构建目录。
+本机为 arm64、macOS 27.3，默认工具链为 Command Line Tools。完整 Xcode 27.3 已安装，可在构建进程设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 使用 Swift 6.4.4 和 SDK 27.3。固定版 Rust 安装在仓库忽略的构建目录。
 
 2026-12-16 清理了旧版试用包、预检包及编译缓存。本机在 `dist/macos/` 保留 `M4.4-ea294f0-23-dev/kiki.app`，旧报告中的包路径用于追溯当时的构建。设计资料集中在[设计索引](design/README.md)，保留定稿、功能草图及 macOS 浅深色设计源文件。
 

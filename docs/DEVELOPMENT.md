@@ -1,6 +1,12 @@
 # 开发与验证
 
-## 环境与构建
+在仓库根目录运行构建命令。[Cargo 工作区](../Cargo.toml)默认构建 [Windows 应用](../apps/windows/Cargo.toml)，统一管理 `Cargo.lock` 和 Release 配置。两端共享 [kiki-core](../crates/kiki-core)。
+
+## macOS 环境与构建
+
+Apple Silicon、macOS 14.0 起。先按[固定签名说明](validation/macos/signing.md)配置本机开发证书。运行 `scripts/macos/verify.sh <构建目录名>` 执行非界面验证并出包，仅构建时运行 `scripts/macos/build-app.sh <构建目录名>`。每次使用新目录名，签名应用位于 `dist/macos/<构建目录名>/kiki.app`。脚本支持完整 Xcode 和 Command Line Tools，详见[自动验证](MACOS_DEVELOPMENT_PLAN.md#checks)。
+
+## Windows 环境与构建
 
 Windows 11 x64、MSVC Build Tools、Windows SDK、PowerShell 7。Rust 1.88.0 和 x86_64-pc-windows-msvc 目标由仓库配置固定；使用 Cargo.lock，不随意升级依赖。
 
@@ -23,17 +29,20 @@ cargo build --release --locked
 
 | 路径 | 职责 |
 | --- | --- |
+| apps/windows | Windows 应用包、构建脚本与 Rust 入口 |
+| apps/windows/src/platform/windows | 捕获、窗口、绘制、输入、输出、设置与资源管理 |
+| apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本见 [Info.plist](../apps/macos/Settings/Info.plist) |
 | crates/kiki-core/src | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
-| src/platform/windows | 捕获、窗口、绘制、输入、输出、设置与资源管理 |
+| crates/kiki-macos | macOS 系统交互和供 Swift 调用的 Rust 静态库与头文件 |
 | resources | 编译和分发使用的图标、清单、许可原文 |
-| scripts | 打包、区域验证和性能采样；应用版本统一来自根目录 VERSION |
+| scripts | Windows 打包、区域验证和性能采样，macOS 构建与验证脚本在 scripts/macos |
 | docs | 使用、开发、规格、进度及验证说明 |
 
 代码与 Git 规则见 [AGENTS.md](../AGENTS.md)。界面变化必须运行实际程序检查，并核对最终成图，不能只跑单元测试。
 
 ### Windows 源码目录
 
-`src/platform/windows/mod.rs` 只声明功能模块并导出 `run`、`show_error`。各功能以 `mod.rs` 为入口，测试随被测模块放置；跨功能引用使用明确的模块路径，可见性限制在 Windows 平台内部。
+`apps/windows/src/platform/windows/mod.rs` 只声明功能模块并导出 `run`、`show_error`。各功能以 `mod.rs` 为入口，测试随被测模块放置；跨功能引用使用明确的模块路径，可见性限制在 Windows 平台内部。
 
 | 子目录 | 职责 |
 | --- | --- |

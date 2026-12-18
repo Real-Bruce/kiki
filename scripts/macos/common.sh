@@ -1,6 +1,7 @@
 #!/bin/bash
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+macos_app="$root/apps/macos"
 artifacts="$root/artifacts/macos"
 target=aarch64-apple-darwin
 header_dir="$root/crates/kiki-macos/include"
@@ -42,5 +43,5 @@ has_xcode() {
     xcodebuild -version >/dev/null 2>&1
 }
 
-xcode_options=(-project "$root/macos/Kiki.xcodeproj" -destination 'platform=macOS,arch=arm64'
+xcode_options=(-project "$macos_app/Kiki.xcodeproj" -destination 'platform=macOS,arch=arm64'
     -derivedDataPath "$artifacts/DerivedData" ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=14.0)

@@ -2,11 +2,11 @@
 
 [模块索引](README.md) · [当前进度](../PROGRESS.md) · [使用说明](../USAGE.md)
 
-Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。版本统一来自 VERSION，发布包为 Windows x64 ZIP；构建、诊断及性能结果分别记录。
+Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。Windows 版本来自 VERSION，发布包为 Windows x64 ZIP。构建、诊断及性能结果分别记录。
 
 ## 设计与行为
 
-macOS 版另见[技术评审稿](../MACOS_PLAN.md)。共享核心拆分、跨语言接口及双平台回归均为待审方案。
+两端共用 [kiki-core](../../crates/kiki-core)。macOS 应用通过 [kiki-macos](../../crates/kiki-macos) 调用 Rust，详见[技术方案](../MACOS_PLAN.md)。
 
 实施计划 B 节定义模块、资源与线程边界；产品规格第 10 节定义性能目标；验收计划 common 组定义测量与放行口径。
 
@@ -16,12 +16,15 @@ macOS 版另见[技术评审稿](../MACOS_PLAN.md)。共享核心拆分、跨语
 
 | 源码 | 职责 |
 | --- | --- |
-| [Cargo.toml](../../Cargo.toml) | 依赖功能和 Release 配置 |
+| [Cargo.toml](../../Cargo.toml) | 工作区成员、默认包和 Release 配置 |
+| [apps/windows/Cargo.toml](../../apps/windows/Cargo.toml) | Windows 依赖与诊断特性 |
+| [apps/macos/Kiki.xcodeproj](../../apps/macos/Kiki.xcodeproj) | macOS 应用及无宿主测试 |
+| [scripts/macos/verify.sh](../../scripts/macos/verify.sh) | macOS 测试、构建和签名验证 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | 已验证工具链 |
-| [build.rs](../../build.rs) | 构建元数据 |
-| [VERSION](../../VERSION) | 应用版本 |
-| [src/platform/windows/diagnostics/mod.rs](../../src/platform/windows/diagnostics/mod.rs) | 显式诊断入口 |
-| [src/platform/windows/diagnostics/performance.rs](../../src/platform/windows/diagnostics/performance.rs) | 性能采样 |
+| [apps/windows/build.rs](../../apps/windows/build.rs) | Windows 构建元数据与资源编译 |
+| [VERSION](../../VERSION) | Windows 版本 |
+| [apps/windows/src/platform/windows/diagnostics/mod.rs](../../apps/windows/src/platform/windows/diagnostics/mod.rs) | 显式诊断入口 |
+| [apps/windows/src/platform/windows/diagnostics/performance.rs](../../apps/windows/src/platform/windows/diagnostics/performance.rs) | 性能采样 |
 | [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | ZIP 与校验值 |
 | [scripts/Measure-Performance.ps1](../../scripts/Measure-Performance.ps1) | 性能测量 |
 | [scripts/Measure-Startup.ps1](../../scripts/Measure-Startup.ps1) | 启动时延 |

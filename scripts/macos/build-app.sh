@@ -34,15 +34,15 @@ else
     printf '使用 Command Line Tools 构建 SwiftUI 应用。\n' >&2
     build_rust --release
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp macos/Settings/Info.plist "$app/Contents/Info.plist"
-    cp macos/Settings/Kiki.icns "$app/Contents/Resources/"
+    cp "$macos_app/Settings/Info.plist" "$app/Contents/Info.plist"
+    cp "$macos_app/Settings/Kiki.icns" "$app/Contents/Resources/"
     cp LICENSE "$app/Contents/Resources/LICENSE.txt"
     link_flags=()
     for framework in "${frameworks[@]}"; do link_flags+=(-framework "$framework"); done
     xcrun swiftc -swift-version 5 -O -whole-module-optimization -warnings-as-errors \
         -module-cache-path "$CLANG_MODULE_CACHE_PATH" -target arm64-apple-macosx14.0 \
         -I "$header_dir" -L "$CARGO_TARGET_DIR/$target/release" -lkiki_macos \
-        "${link_flags[@]}" macos/Kiki/*.swift macos/Kiki/Bridge/*.swift -o "$app/Contents/MacOS/kiki"
+        "${link_flags[@]}" "$macos_app"/Kiki/*.swift "$macos_app"/Kiki/Bridge/*.swift -o "$app/Contents/MacOS/kiki"
     codesign --force --sign "$identity" "$app"
 fi
 

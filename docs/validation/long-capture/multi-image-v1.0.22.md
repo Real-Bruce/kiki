@@ -25,7 +25,7 @@
 
 固定输出仍为 1290 × 180 px，实验扩大用于测量同一正文位移的区域。使用 436 px 高的区域仍中断。使用上方 48 px、选区 180 px、下方 392 px 共 620 px 的区域时，每次 16 px 滚动都能定位。整个滚动过程中原选区扫过的 3120 行与源图对应区间逐像素一致。其余 440 行始终位于原选区之外。该数值取决于本样本内容和布局。
 
-当前 [Windows 捕获实现](../../../src/platform/windows/capture/mod.rs)从显示器取帧，只读回选区矩形。附件中预览位于选区左侧，按[采集遮罩逻辑](../../../src/platform/windows/editor/long_capture.rs)，选区外覆盖冻结画面。扩大这条显示器读回路径会把静止遮罩作为匹配输入。全局排除遮罩还涉及已验证的[远程控制区可见性](long-capture-v1.0.4.md)。
+当前 [Windows 捕获实现](../../../apps/windows/src/platform/windows/capture/mod.rs)从显示器取帧，只读回选区矩形。附件中预览位于选区左侧，按[采集遮罩逻辑](../../../apps/windows/src/platform/windows/editor/long_capture.rs)，选区外覆盖冻结画面。扩大这条显示器读回路径会把静止遮罩作为匹配输入。全局排除遮罩还涉及已验证的[远程控制区可见性](long-capture-v1.0.4.md)。
 
 ## Windows 上的验证
 

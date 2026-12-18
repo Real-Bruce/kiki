@@ -1,10 +1,22 @@
-use std::{env, error::Error, fs, path::PathBuf, process::Command};
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo:rerun-if-changed=VERSION");
-    println!("cargo:rerun-if-changed=resources/app.rc");
-    println!("cargo:rerun-if-changed=resources/app.manifest");
-    println!("cargo:rerun-if-changed=resources/icons/kiki.ico");
+    // Cargo runs this script in apps/windows. app.rc resolves its icon from the repo root.
+    let root = Path::new("../..");
+    for input in [
+        "VERSION",
+        "resources/app.rc",
+        "resources/app.manifest",
+        "resources/icons/kiki.ico",
+    ] {
+        println!("cargo:rerun-if-changed={}", root.join(input).display());
+    }
     for name in [
         "RC",
         "WindowsSdkDir",
@@ -13,7 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let version_file = fs::read_to_string("VERSION")?;
+    let version_file = fs::read_to_string(root.join("VERSION"))?;
     let version = version_file.trim();
     let [major, minor, patch] = parse_version(version)
         .ok_or("VERSION 必须是 X.Y.Z 格式，各段取值为 0 至 65535，且没有多余的前导零")?;
@@ -23,11 +35,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").ok_or("缺少 Cargo OUT_DIR")?);
     let manifest = out_dir.join("kiki.manifest");
-    let template = fs::read_to_string("resources/app.manifest")?;
+    let template = fs::read_to_string(root.join("resources/app.manifest"))?;
     fs::write(&manifest, template.replace("@KIKI_VERSION@", version))?;
     let output = out_dir.join("kiki.res");
     let compiler = resource_compiler()?;
     let status = Command::new(compiler)
+        .current_dir(root)
         .args(["/nologo", "/fo"])
         .arg(&output)
         .arg(format!("/dKIKI_VERSION_NUMBERS={major},{minor},{patch},0"))
