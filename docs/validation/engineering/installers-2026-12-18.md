@@ -20,3 +20,23 @@
 - Rust 格式、默认及全特性严格 Clippy、两组 Rust 测试各 65 项、Swift 无宿主及混合测试 61 项通过。SwiftPM 首次在沙箱内遇到 `sandbox_apply: Operation not permitted`，在沙箱外重跑通过。Xcode 首次在沙箱内无法访问开发证书，沙箱外重试通过。Command Line Tools 与 Xcode 27.3 均构建了固定开发签名的 2.0.10 (228)，确认应用标识、最低 14.0、arm64 和签名。
 - 使用 `--for-dmg` 和 `package-dmg.sh` 生成临时签名候选，校验应用和映像签名、映像完整性、只读挂载、应用程序快捷方式、主程序、版本、许可、图标、卸载与 SHA-256。输出 `notarized=false`。本机 hdiutil 提示部分命令已弃用，仍执行成功。
 - 未使用 Developer ID 或提交 Apple 公证。安装、实际升级与系统权限由用户按 [U6-1、U6-2](../macos/README.md#u6) 亲测。未操作 GUI 或采集新性能数据。
+
+## 提交后复核
+
+从干净的 `69113f6` 构建 **2.0.10 (229)**。本节所在提交仅更新报告和进度。Xcode 的旧版本配置被拒绝，使用构建脚本自动更新后，固定开发签名校验通过。再次使用 actionlint 检查并用最终 DMG 模拟发布，均通过。
+
+| 产物 | SHA-256 |
+| --- | --- |
+| `dist/kiki-v2.0.10-macos-arm64.dmg`，895,226 字节，临时签名 | `a9adbfbbefe34b96eb3b7bcd5958c5b5a2cfd6d2430aec4fc752ebffaa2635c7` |
+| 映像内 `kiki.app/Contents/MacOS/kiki` | `e645b7dedc9060cea6a782edefb6577389bded8b47703054fe192969e140ae60` |
+| `dist/macos/release-69113f6-229-dev/kiki.app/Contents/MacOS/kiki`，固定开发签名 | `640617512c5b13946d933861649d6bb60b97d78ebe51800c55d90529a4c975b8` |
+
+本次构建使用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`，日志保存在忽略目录 `artifacts/release-check/`。以下命令在新的输出目录复现，重新封装后的 DMG 哈希会变化。
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/macos/build-app.sh dmg-69113f6-229 --for-dmg
+scripts/macos/package-dmg.sh dmg-69113f6-229
+(cd dist && sha256sum --check --strict kiki-v2.0.10-macos-arm64.dmg.sha256)
+scripts/macos/build-app.sh release-69113f6-229-dev
+```

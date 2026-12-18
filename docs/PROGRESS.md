@@ -4,7 +4,9 @@
 
 ## 双平台安装包 · 2026-12-18
 
-`macos` 分支已实现[双平台发布工作流](RELEASING.md)。提交主题为 `ci(release): build Windows and macOS installers from one version tag`。新建的 `vX.Y.Z` 标签需与 VERSION 一致且提交已进入 main。Windows 当前用户安装程序与 macOS DMG 并行构建，检查通过后同一次发布。Windows 停止提供便携 ZIP。macOS 分发凭据未配齐时按用户选择保留临时签名，在 Release 提示未经公证和系统拦截风险。
+`macos` 分支提交 `69113f6` 已实现[双平台发布工作流](RELEASING.md)。新建的 `vX.Y.Z` 标签需与 VERSION 一致且提交已进入 main。Windows 当前用户安装程序与 macOS DMG 并行构建，检查通过后同一次发布。Windows 停止提供便携 ZIP。macOS 分发凭据未配齐时按用户选择保留临时签名，在 Release 提示未经公证和系统拦截风险。
+
+从该提交构建 **2.0.10 (229)**，本地临时签名映像为 `dist/kiki-v2.0.10-macos-arm64.dmg`，固定开发签名试用包为 `dist/macos/release-69113f6-229-dev/kiki.app`。[校验记录](validation/engineering/installers-2026-12-18.md#提交后复核)
 
 工作流静态检查、隔离标签及发布模拟、PowerShell 与 NSIS 测试文件打包、Mac 固定签名构建和临时签名 DMG 验证通过。未合入 main、推送或发布。下一步在 Windows 运行器验证真实安装、覆盖与卸载，按 [U6-1、U6-2](validation/macos/README.md#u6) 亲测 Mac 安装与升级。远端运行和正式签名公证未验。[验证范围](validation/engineering/installers-2026-12-18.md)
 
