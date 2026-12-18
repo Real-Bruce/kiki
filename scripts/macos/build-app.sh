@@ -14,7 +14,7 @@ if [[ -e "$destination" ]]; then
     exit 2
 fi
 
-version="$("$root/scripts/release-version.sh")"
+version="$("$root/scripts/release-version.sh" --macos)"
 build_number="$(git rev-list --count HEAD)"
 if [[ "${2:-}" == --for-dmg ]]; then
     # 分发用中间包不读取本机开发证书。正式签名在封装 DMG 前进行。
@@ -57,11 +57,17 @@ else
     codesign --force --sign "$identity" "$app"
 fi
 
-[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$version" ]]
-[[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$build_number" ]]
+if [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" != "$version" ||
+      "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" != "$build_number" ]]; then
+    echo "应用版本或构建号不符，预期为 $version ($build_number)。" >&2
+    exit 1
+fi
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 binary="$app/Contents/MacOS/$executable"
-[[ "$(xcrun lipo -archs "$binary")" == arm64 ]]
+if [[ "$(xcrun lipo -archs "$binary")" != arm64 ]]; then
+    echo 'macOS 应用架构必须为 arm64。' >&2
+    exit 1
+fi
 build_version="$(xcrun vtool -show-build "$binary")"
 printf '%s\n' "$build_version"
 printf '%s\n' "$build_version" | awk '$1 == "minos" && $2 == "14.0" { valid=1 } END { exit !valid }'

@@ -30,7 +30,7 @@ cargo build --release --locked
 | 路径 | 职责 |
 | --- | --- |
 | [apps/windows](../apps/windows) | Windows 应用包与资源编译脚本，功能模块直接放在 [src](../apps/windows/src) 下 |
-| apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本从根目录 [VERSION](../VERSION) 注入 [Info.plist](../apps/macos/Settings/Info.plist) |
+| apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本从 [apps/macos/VERSION](../apps/macos/VERSION) 注入 [Info.plist](../apps/macos/Settings/Info.plist) |
 | crates/kiki-core/src | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
 | crates/kiki-macos | macOS 系统交互和供 Swift 调用的 Rust 静态库与头文件 |
 | resources | 编译和分发使用的图标、清单、许可原文 |

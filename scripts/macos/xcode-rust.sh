@@ -4,9 +4,9 @@ source "$(dirname "$0")/common.sh"
 
 # Also enforce the pin when the app is built directly from Xcode.
 if [[ "${TARGET_NAME:-}" == Kiki ]]; then
-    version="$("$root/scripts/release-version.sh")"
+    version="$("$root/scripts/release-version.sh" --macos)"
     if [[ "${MARKETING_VERSION:-}" != "$version" ]]; then
-        printf 'error: Xcode 版本与 VERSION 不符，请运行 scripts/macos/build-app.sh 更新构建设置。\n' >&2
+        printf 'error: Xcode 版本与 apps/macos/VERSION 不符，请运行 scripts/macos/build-app.sh 更新构建设置。\n' >&2
         exit 1
     fi
     identity="$(macos_signing_identity)"

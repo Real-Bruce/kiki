@@ -87,7 +87,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Both installers and their SHA-256 checksums go to `dist/`. Both apps use [VERSION](VERSION).
+The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Both installers and their SHA-256 checksums go to `dist/`. Windows reads [VERSION](VERSION) and macOS reads [apps/macos/VERSION](apps/macos/VERSION).
 
 Design, implementation, and validation guides are organized [by module](docs/modules/README.md). See [development and diagnostics](docs/DEVELOPMENT.md), [packaging and releases](docs/RELEASING.md), and [AGENTS.md](AGENTS.md) before contributing. Engineering documents are maintained in Simplified Chinese. When reporting a bug, include your Windows version, display resolution and scaling, reproduction steps, and expected behavior.
 

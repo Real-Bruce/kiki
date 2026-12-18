@@ -1,12 +1,14 @@
 # 当前进度
 
-两端应用共用 [VERSION](../VERSION)，当前为 **2.0.10**。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.0**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 双平台安装包 · 2026-12-18
 
+按用户新要求独立维护两端版本。提交主题为 `ci(release): version the macOS app and DMG independently`。Windows 文件和标签规则不变，macOS 开发包、分发包与 DMG 使用 M4.4 的版本号。一次标签推送仍并行构建两个平台，Release 标题列出两个版本。工作流静态检查、隔离发布模拟、Mac 固定开发签名构建、Rust 和 Swift 测试、Windows 目标类型检查均通过。远端运行和实机安装待验。[验证记录](validation/engineering/platform-versions-2026-12-18.md)
+
 `macos` 分支提交 `69113f6` 已实现[双平台发布工作流](RELEASING.md)。新建的 `vX.Y.Z` 标签需与 VERSION 一致且提交已进入 main。Windows 当前用户安装程序与 macOS DMG 并行构建，检查通过后同一次发布。Windows 停止提供便携 ZIP。macOS 分发凭据未配齐时按用户选择保留临时签名，在 Release 提示未经公证和系统拦截风险。
 
-从该提交构建 **2.0.10 (229)**，本地临时签名映像为 `dist/kiki-v2.0.10-macos-arm64.dmg`，固定开发签名试用包为 `dist/macos/release-69113f6-229-dev/kiki.app`。[校验记录](validation/engineering/installers-2026-12-18.md#提交后复核)
+此前统一版本方案从该提交构建 **2.0.10 (229)**，当时的本地临时签名映像为 `dist/kiki-v2.0.10-macos-arm64.dmg`，固定开发签名试用包为 `dist/macos/release-69113f6-229-dev/kiki.app`。[校验记录](validation/engineering/installers-2026-12-18.md#提交后复核)
 
 工作流静态检查、隔离标签及发布模拟、PowerShell 与 NSIS 测试文件打包、Mac 固定签名构建和临时签名 DMG 验证通过。未合入 main、推送或发布。下一步在 Windows 运行器验证真实安装、覆盖与卸载，按 [U6-1、U6-2](validation/macos/README.md#u6) 亲测 Mac 安装与升级。远端运行和正式签名公证未验。[验证范围](validation/engineering/installers-2026-12-18.md)
 

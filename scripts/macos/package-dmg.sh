@@ -6,11 +6,14 @@ if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
     printf '用法：%s <分发构建目录名>\n' "$0" >&2
     exit 2
 fi
-version="$("$root/scripts/release-version.sh")"
+version="$("$root/scripts/release-version.sh" --macos)"
 name="kiki-v$version-macos-arm64.dmg"
 source_app="$root/dist/macos/$1/kiki.app"
 codesign --verify --deep --strict -R '=identifier "com.realbruce.kiki"' "$source_app"
-[[ "$(plutil -extract CFBundleShortVersionString raw "$source_app/Contents/Info.plist")" == "$version" ]]
+if [[ "$(plutil -extract CFBundleShortVersionString raw "$source_app/Contents/Info.plist")" != "$version" ]]; then
+    echo "应用版本与 apps/macos/VERSION 中的 $version 不符，请重新构建应用。" >&2
+    exit 1
+fi
 
 stage="$(mktemp -d "$root/dist/.dmg.XXXXXXXX")"
 volume="$stage/volume"
@@ -65,7 +68,10 @@ codesign "${sign[@]}" --identifier com.realbruce.kiki.dmg "$image"
 if [[ "$identity" != - ]]; then
     xcrun notarytool submit "$image" --key "$stage/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" \
         --issuer "$MACOS_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format plist > "$stage/result.plist"
-    [[ "$(plutil -extract status raw "$stage/result.plist")" == Accepted ]]
+    if [[ "$(plutil -extract status raw "$stage/result.plist")" != Accepted ]]; then
+        echo 'Apple 公证未通过，停止发布。' >&2
+        exit 1
+    fi
     xcrun stapler staple "$image"
     xcrun stapler validate "$image"
     notarized=true
@@ -74,13 +80,19 @@ fi
 codesign --verify --strict "$image"
 hdiutil verify "$image"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
-[[ "$(readlink "$mount/Applications")" == /Applications ]]
+if [[ "$(readlink "$mount/Applications")" != /Applications ]]; then
+    echo '映像内的应用程序快捷方式无效。' >&2
+    exit 1
+fi
 codesign --verify --deep --strict -R '=identifier "com.realbruce.kiki"' "$mount/kiki.app"
 cmp "$app/Contents/MacOS/kiki" "$mount/kiki.app/Contents/MacOS/kiki"
 shasum -a 256 "$mount/kiki.app/Contents/MacOS/kiki"
 cmp "$app/Contents/Info.plist" "$mount/kiki.app/Contents/Info.plist"
 cmp "$resources/LICENSE.txt" "$mount/kiki.app/Contents/Resources/LICENSE.txt"
-[[ -s "$mount/kiki.app/Contents/Resources/COPYRIGHT-library.html" && -s "$mount/kiki.app/Contents/Resources/Kiki.icns" ]]
+if [[ ! -s "$mount/kiki.app/Contents/Resources/COPYRIGHT-library.html" || ! -s "$mount/kiki.app/Contents/Resources/Kiki.icns" ]]; then
+    echo '映像内缺少标准库许可或应用图标。' >&2
+    exit 1
+fi
 hdiutil detach "$mount"
 
 (cd "$stage" && shasum -a 256 "$name" > "$name.sha256")

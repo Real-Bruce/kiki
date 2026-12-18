@@ -2,7 +2,7 @@
 
 [模块索引](README.md) · [当前进度](../PROGRESS.md) · [使用说明](../USAGE.md)
 
-Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。两端版本来自 VERSION，发布 Windows x64 安装程序和 macOS arm64 DMG。构建、诊断及性能结果分别记录。
+Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。两端独立维护版本，发布 Windows x64 安装程序和 macOS arm64 DMG。构建、诊断及性能结果分别记录。
 
 ## 设计与行为
 
@@ -22,7 +22,8 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 | [scripts/macos/verify.sh](../../scripts/macos/verify.sh) | macOS 测试、构建和签名验证 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | 已验证工具链 |
 | [apps/windows/build.rs](../../apps/windows/build.rs) | Windows 构建元数据与资源编译 |
-| [VERSION](../../VERSION) | 双平台发布版本 |
+| [VERSION](../../VERSION) | Windows 版本与发布标签 |
+| [apps/macos/VERSION](../../apps/macos/VERSION) | macOS 应用和 DMG 版本 |
 | [apps/windows/src/diagnostics/mod.rs](../../apps/windows/src/diagnostics/mod.rs) | 显式诊断入口 |
 | [apps/windows/src/diagnostics/performance.rs](../../apps/windows/src/diagnostics/performance.rs) | 性能采样 |
 | [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | Windows 安装程序与校验值 |

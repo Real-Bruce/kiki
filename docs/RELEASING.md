@@ -1,17 +1,24 @@
 # 打包与发布
 
-两个平台共用根目录的 [VERSION](../VERSION)，格式为 `X.Y.Z`。每段为 0 至 65535 的十进制整数，不补前导零。版本变更仍按[已有规则](FEATURE_PLAN.md)递增。Windows 的关于页、EXE 资源、应用清单、安装及卸载信息，macOS 的 `CFBundleShortVersionString` 以及安装包文件名均取此版本。macOS 括号内的内部构建号由 `git rev-list --count HEAD` 生成，复现时需完整 Git 历史。
+两个平台独立维护版本。每份文件只写一行 `X.Y.Z`，每段为 0 至 65535 的十进制整数，不补前导零。
+
+| 平台 | 版本文件 | 生效位置 |
+| --- | --- | --- |
+| Windows | 根目录 [VERSION](../VERSION) | 关于页、EXE 资源、应用清单、安装及卸载信息、安装包文件名、发布标签 |
+| macOS | [apps/macos/VERSION](../apps/macos/VERSION) | Xcode 和 swiftc 生成的 `CFBundleShortVersionString`、关于页、DMG 文件名 |
+
+Windows 版本按[已有规则](FEATURE_PLAN.md)递增。macOS 版本随实际开发阶段更新，括号内的内部构建号仍由 `git rev-list --count HEAD` 生成，复现时需完整 Git 历史。
 
 ## GitHub Actions
 
-[发布工作流](../.github/workflows/release.yml)在推送新建的 `vX.Y.Z` 标签时启动。普通分支推送、移动标签和删除标签均不出包。Git 标签没有所属分支，因此[发布检查](../scripts/release-version.sh)核对标签指向的提交与检出的源码一致、提交可从 `origin/main` 到达、标签等于该提交的 `v<VERSION>`。即使 main 后续有新提交，仍打包标签指向的源码。检查失败会阻止两端构建。
+[发布工作流](../.github/workflows/release.yml)在推送新建的 `vX.Y.Z` 标签时启动。普通分支推送、移动标签和删除标签均不出包。Git 标签没有所属分支，因此[发布检查](../scripts/release-version.sh)核对标签指向的提交与检出的源码一致、提交可从 `origin/main` 到达、标签等于该提交的 `v<Windows 版本>`，并单独检查 macOS 版本文件。即使 main 后续有新提交，仍打包标签指向的源码。检查失败会阻止两端构建。
 
-Windows x64 和 macOS arm64 任务并行运行。两端成功后，发布任务重新核对标签及 SHA-256，沿用标签说明创建一个同名 GitHub Release。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
+Windows x64 和 macOS arm64 任务并行运行。两端成功后，发布任务重新核对标签、两个版本和 SHA-256，沿用标签说明创建一个 GitHub Release。标题同时显示两端版本，例如 `Windows v2.0.10 · macOS v0.16.0`。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
 
 | Release 附件 | 内容 |
 | --- | --- |
-| `kiki-vX.Y.Z-windows-x64-setup.exe` | Windows 11 x64 当前用户安装程序 |
-| `kiki-vX.Y.Z-macos-arm64.dmg` | macOS 14.0 起、Apple Silicon 只读磁盘映像 |
+| `kiki-v<Windows 版本>-windows-x64-setup.exe` | Windows 11 x64 当前用户安装程序 |
+| `kiki-v<macOS 版本>-macos-arm64.dmg` | macOS 14.0 起、Apple Silicon 只读磁盘映像 |
 | 两个同名的 `.sha256` 文件 | 对应最终安装包的 SHA-256 |
 
 Windows 不再生成便携 ZIP。GitHub 自动附带的源码归档与应用安装包无关。
@@ -57,14 +64,14 @@ $tag = 'v' + (Get-Content -LiteralPath VERSION -Raw).Trim()
 build="dmg-$(git rev-parse --short HEAD)-$(date +%s)"
 scripts/macos/build-app.sh "$build" --for-dmg
 scripts/macos/package-dmg.sh "$build"
-(cd dist && shasum -a 256 -c "kiki-v$(cat ../VERSION)-macos-arm64.dmg.sha256")
+(cd dist && shasum -a 256 -c "kiki-v$(../scripts/release-version.sh --macos)-macos-arm64.dmg.sha256")
 ```
 
 `--for-dmg` 通过 swiftc 和 Rust 构建分发中间包，不写入本机 Xcode 签名配置。封装脚本在副本上补齐许可证和签名，生成含 `kiki.app` 和「应用程序」快捷方式的映像，只读挂载核对内容后卸载。日常开发仍用 `scripts/macos/verify.sh <构建目录名>`。安装和升级由用户按 [U6](validation/macos/README.md#u6) 亲测。
 
 ## 发布顺序
 
-先更新 `VERSION`，完成相应验收，将包含工作流、两端源码和版本变更的提交合入并推送到 `main`。再从已核对的提交创建未使用的附注标签，英文更新说明可保存在 UTF-8 的 `artifacts/release-notes.md`。保留历史标签，不移动旧版。仅在确认公开发布后推送新标签。
+先按各平台的实际进度更新对应版本文件，完成相应验收，将包含工作流、两端源码和版本变更的提交合入并推送到 `main`。再从已核对的提交创建未使用的附注标签，英文更新说明可保存在 UTF-8 的 `artifacts/release-notes.md`。只改 Mac 版本文件不会触发发布。两端同时发布仍需一个未使用的 Windows 版本标签，不移动旧版。仅在确认公开发布后推送新标签。
 
 ```bash
 tag="v$(scripts/release-version.sh)"

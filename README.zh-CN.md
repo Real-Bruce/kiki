@@ -87,7 +87,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，两端安装包与 SHA-256 校验文件在 `dist/`。两个平台的版本均来自 [VERSION](VERSION)。
+程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，两端安装包与 SHA-256 校验文件在 `dist/`。Windows 版本来自根目录 [VERSION](VERSION)，macOS 版本来自 [apps/macos/VERSION](apps/macos/VERSION)。
 
 设计、开发与验证资料按[功能模块](docs/modules/README.md)组织。修改前阅读[开发与诊断](docs/DEVELOPMENT.md)、[打包与发布](docs/RELEASING.md)和 [AGENTS.md](AGENTS.md)。工程文档使用简体中文。报告问题时请提供 Windows 版本、屏幕分辨率与缩放、复现步骤及预期结果。
 
