@@ -21,19 +21,19 @@ The application interface is currently in **Simplified Chinese**. Rectangle, arr
 
 ## Get started
 
-Windows and macOS releases are independent. If your platform's list is empty, use the installer from [v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10), the last joint release.
+Windows and macOS ship independently. [Browse all releases](https://github.com/Real-Bruce/kiki/releases).
 
 ### Windows
 
-[Windows releases](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) · [Joint release · Windows 2.0.10 (.exe)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe)
+[Download Windows 2.0.10 (.exe)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10)
 
 On **Windows 11 x64**, run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki from the Start menu. Exit kiki from the tray before upgrading.
 
 ### macOS
 
-[macOS releases](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v) · [Joint release · macOS 0.16.0 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v0.16.0-macos-arm64.dmg)
+[Download macOS 0.16.3 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.16.3/kiki-v0.16.3-macos-arm64.dmg) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3)
 
-On **macOS 14+ with Apple Silicon**, open `kiki-vX.Y.Z-macos-arm64.dmg`, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. Check the release notes for signing details. macOS may block releases without Apple notarization. Scrolling capture is still in development on Mac.
+On **macOS 14+ with Apple Silicon**, open the DMG, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. This build has an ad hoc signature and has not been notarized by Apple. macOS may block it from opening. Scrolling capture is still in development on Mac.
 
 ### Windows shortcuts
 

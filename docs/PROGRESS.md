@@ -6,11 +6,13 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 [联合版 v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 保留在 `5d1de3f`，提供 Windows 2.0.10 和 macOS 0.16.0。此前的[安装包验证](validation/engineering/installers-2026-12-18.md)和[分平台版本验证](validation/engineering/platform-versions-2026-12-18.md)记录当时的构建和验收范围。
 
-提交 `221d829` 已将 Windows 版本文件移至应用目录。新工作流根据 `windows-vX.Y.Z` 或 `macos-vX.Y.Z` 单独构建并发布对应平台，安装包附独立校验文件。两个 README 都提供分平台版本列表和联合版直链。
+提交 `221d829` 已将 Windows 版本文件移至应用目录。新工作流根据 `windows-vX.Y.Z` 或 `macos-vX.Y.Z` 单独构建并发布对应平台，安装包附独立校验文件。
 
 首个独立发布标签为 `macos-v0.16.3`。本轮在 `codex/platform-releases` 合入 `codex/macos-window-selection` 至 `d2bd9b1`，保留窗口选取和单键截图修复，按用户要求合入本地 `main`。合并预检通过，见[验证记录](validation/engineering/independent-releases-2026-12-18.md#macos-0163-合并预检)。Windows 继续使用联合版，无新增标签。
 
-由维护者先推送 `main`，再单独推送 `macos-v0.16.3`。远端工作流、正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。Windows 原生安装测试留待 Windows 标签触发。
+[macOS 0.16.3](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3) 已从 `ccf5754` 独立发布。发布页注明使用临时签名，未经 Apple 公证。正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。Windows 原生安装测试留待 Windows 标签触发。
+
+修复中英文 README 的发布页空列表问题。Windows 2.0.10 和 macOS 0.16.3 均直连实际发布页及对应安装包。已[核对公开附件和 SHA-256](validation/engineering/independent-releases-2026-12-18.md#发布后下载复核)。后续按[发布说明](RELEASING.md#发布顺序)更新对应平台的链接。本次仅改文档，无新标签。
 
 <a id="mac-status"></a>
 

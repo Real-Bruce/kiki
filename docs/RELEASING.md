@@ -15,7 +15,7 @@ Windows 按[已有规则](FEATURE_PLAN.md)递增版本，关于页、EXE 资源�
 
 [发布脚本](../scripts/publish-release.sh)复核标签和版本，校验安装包名称及 SHA-256，以附注标签的说明创建 `kiki Windows vX.Y.Z` 或 `kiki macOS vX.Y.Z`。每个 Release 只上传本平台安装包及同名的 `.sha256` 文件。GitHub 自动附带的源码归档与应用安装包无关。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
 
-中英文 README 按 [GitHub 的标签筛选规则](https://docs.github.com/en/repositories/releasing-projects-on-github/searching-a-repositorys-releases)分别链接 [Windows 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) 和 [macOS 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v)。首次独立发布前可用联合版直链下载。Windows 不再生成便携 ZIP。
+[英文 README](../README.md) 和 [中文 README](../README.zh-CN.md) 按平台直连已发布的安装包和[具体版本的发布页](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)，历史版本统一链接到[全部发布记录](https://github.com/Real-Bruce/kiki/releases)。Windows 不再生成便携 ZIP。
 
 本地运行 [`scripts/tests/release.sh`](../scripts/tests/release.sh) 可检查平台隔离、标签与附件校验、发布说明和公证提示。需要 Bash、已配置提交身份的 Git 和 `sha256sum`。测试只在临时仓库中创建测试标签，用本地命令记录发布参数。
 
@@ -83,3 +83,5 @@ git push origin "refs/tags/$tag"
 ```
 
 失败时先查看对应任务。若只涉及环境或凭据，可在修复后重跑原工作流。修改发布源码时使用新版本和新标签。
+
+发布成功后，仅更新两个 README 中该平台的版本号、安装包直链和发布页链接。macOS 同时核对签名及公证提示。使用实际 Release 的完整标签和附件名，确认发布页显示目标版本，下载的安装包与同名 `.sha256` 一致。GitHub 的标签前缀搜索可能返回空页，单凭 HTTP 200 无法确认版本可见。

@@ -7,7 +7,7 @@
 - actionlint 1.7.12 检查 [Windows](../../../.github/workflows/release-windows.yml) 和 [macOS](../../../.github/workflows/release-macos.yml) 工作流通过。检查了 Bash 语法、标签过滤条件、只允许新建标签构建、构建只读和发布写入权限。
 - [隔离测试](../../../scripts/tests/release.sh)为两端分别创建只含本平台版本文件的仓库。测试标签、版本和 main 提交历史检查，核对发布参数、两个附件、标题和标签正文。未公证警告仅在 Mac 临时签名时出现。
 - 另从两份 YAML 取出实际检查及发布命令，以 Windows 测试安装包和真实 Mac DMG 复跑，使用本地命令替代 `gh`。核对上传路径、下载名称、正文和校验值。标签提交不在 main 历史、检出错误提交、平台或版本错误、旧式标签、无效或缺失版本文件、附件被改动、校验文件缺失或指向其他文件时均被拒绝。main 继续前进后仍可发布其历史中合法的标签。
-- 只读查询 [v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 公开附件，核对两个 README 的安装包直链。[Windows](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) 和 [macOS](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v) 版本列表均返回 HTTP 200，页面分别使用对应标签筛选条件。验证时两个列表均为空。
+- 只读查询 [v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 公开附件，核对两个 README 的安装包直链。当时的 `tag:windows-v` 和 `tag:macos-v` 搜索页均返回 HTTP 200，页面分别使用对应标签筛选条件。验证时两个列表均为空。
 
 ## Windows
 
@@ -34,3 +34,14 @@ macOS 27.3 上用 Command Line Tools 执行 `scripts/macos/verify.sh platform-pu
 - 预检包为合并提交创建前的 `dist/macos/integration-0163-precheck/kiki.app`，0.16.3 (238)，主程序 SHA-256 为 `3a12c5d6df5d25d6b0ceb0f7dcae751dda6be7f864f0fb5ad97d443d6c9091a1`。正式标签构建号按合并后的 Git 历史计算。
 - 两份工作流通过 actionlint，`scripts/tests/release.sh` 的两端隔离测试通过。沿用上文的 Windows 目标类型检查和严格 Clippy，均通过。未执行 Windows 原生安装或远端发布。
 - [U0-4a 功能键](../macos/README.md#u0) 与 [U2-1 窗口选取](../macos/README.md#u2) 待用户实机复测。未代操作界面或注册真实热键。
+
+## 发布后下载复核
+
+2026-12-18，用户反馈两个 README 的平台版本列表为空。macOS 0.16.3 发布后复查，两个旧搜索页仍显示 `No releases found`。Windows 2.0.10 仍在联合标签下，搜索 `Windows` 还会匹配 macOS 发布正文。改为直连完整标签的发布页，另保留[全部版本](https://github.com/Real-Bruce/kiki/releases)入口。
+
+按平台在公开 Release 附件中核对最新安装包。中英文 README 的发布页标题、安装包链接与附件清单相符。分别下载公开安装包和同名 `.sha256`，复算文件名及摘要均一致。未运行安装包。
+
+| 发布页 | 安装包 | 公开附件 SHA-256 |
+| --- | --- | --- |
+| [Windows 2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) | `kiki-v2.0.10-windows-x64-setup.exe` | `b1f657b4ccb2689ec810d472a4ed20a6160a2315c49de1c30ced1817972a99fa` |
+| [macOS 0.16.3](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3) | `kiki-v0.16.3-macos-arm64.dmg` | `27e6a8591e7214cb7587e47d8b09588f31fe5e0b04e6ae43c0390625f6e50438` |
