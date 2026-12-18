@@ -10,7 +10,9 @@ Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 
 
 macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
 
-2026-12-18 在 `macos` 分支将应用工程移至 [apps/windows](../apps/windows) 和 [apps/macos](../apps/macos)。根 Cargo 工作区默认构建 Windows，保留两端脚本入口、版本和输出目录。Rust 默认和全特性各通过 65 项，Xcode 无宿主测试重跑 61 项通过。Windows 目标类型检查与严格 Clippy 通过，原生编译和 ZIP 待 Windows 环境验证。[迁移与检查记录](validation/engineering/apps-layout.md)
+2026-12-18 在 `macos` 分支提交 `1be0219`，将应用工程移至 [apps/windows](../apps/windows) 和 [apps/macos](../apps/macos)。根 Cargo 工作区默认构建 Windows，保留两端脚本入口、版本和输出目录。Windows 目标类型检查与严格 Clippy 通过，原生编译和 ZIP 待 Windows 环境验证。[迁移与检查记录](validation/engineering/apps-layout.md)
+
+从该提交用 Command Line Tools 和 Xcode 分别构建 `0.16.0 (23)`，两份应用均通过固定签名检查。Rust 默认和全特性各 65 项通过，Swift 两套各 61 项通过。马赛克预览用例在两套环境各超时一次，重跑通过，保留间歇性失败记录。交付包为 `dist/macos/apps-1be0219-23-dev/kiki.app`，新包未做界面验收。[构建与验证](validation/macos/apps-1be0219-23-dev.md)
 
 **试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 

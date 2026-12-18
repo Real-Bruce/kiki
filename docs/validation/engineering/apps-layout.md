@@ -1,6 +1,6 @@
 # 双平台应用工程目录迁移
 
-2026-12-18，`macos` 分支，迁移前基线 `2d1fe4e`。提交主题为 `refactor: organize Windows and macOS projects under apps`。构建入口见[开发说明](../../DEVELOPMENT.md)。
+2026-12-18，`macos` 分支，迁移前基线 `2d1fe4e`，迁移提交 `1be0219`。构建入口见[开发说明](../../DEVELOPMENT.md)，两套 macOS 签名包及复验见[构建报告](../macos/apps-1be0219-23-dev.md)。
 
 ## 迁移范围
 
