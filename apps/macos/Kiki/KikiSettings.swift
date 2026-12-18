@@ -129,7 +129,15 @@ struct KikiSettings: View {
         Group {
             Section("截图快捷键") {
                 LabeledContent("当前快捷键", value: state.shortcut.displayName)
-                ShortcutRecorder(onRecord: onShortcut)
+                HStack {
+                    ShortcutRecorder(onRecord: onShortcut)
+                    Menu("选择 ⌃F1–F12") {
+                        ForEach(CaptureShortcut.controlFunctionKeys, id: \.keyCode) { shortcut in
+                            Button(shortcut.displayName) { onShortcut(shortcut) }
+                        }
+                    }
+                    .fixedSize()
+                }
                 Text("按住 Control、Option 或 Command，再按一个键。按 Esc 取消录入。")
                     .foregroundStyle(.secondary)
                 if let error = state.shortcutError {
@@ -510,50 +518,9 @@ private final class RecorderButton: NSButton {
     private func record(_ event: NSEvent) -> Bool {
         if event.keyCode == kVK_Escape { finish(); return true }
         if event.isARepeat { return true }
-        var modifiers: UInt32 = 0
-        if event.modifierFlags.contains(.control) { modifiers |= UInt32(controlKey) }
-        if event.modifierFlags.contains(.option) { modifiers |= UInt32(optionKey) }
-        if event.modifierFlags.contains(.command) { modifiers |= UInt32(cmdKey) }
-        if event.modifierFlags.contains(.shift) { modifiers |= UInt32(shiftKey) }
-        onRecord?(CaptureShortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers))
+        let shortcut = CaptureShortcut.recorded(code: event.keyCode, flags: event.modifierFlags)
         finish()
+        onRecord?(shortcut)
         return true
-    }
-}
-
-extension CaptureShortcut {
-    var displayName: String {
-        let symbols: [(UInt32, String)] = [(UInt32(controlKey), "⌃"), (UInt32(optionKey), "⌥"),
-                                          (UInt32(shiftKey), "⇧"), (UInt32(cmdKey), "⌘")]
-        let prefix = symbols.compactMap { modifiers & $0.0 == 0 ? nil : $0.1 }.joined()
-        return prefix + keyName
-    }
-
-    private var keyName: String {
-        let names: [UInt32: String] = [36: "↩", 48: "⇥", 49: "空格", 51: "⌫", 123: "←",
-                                      124: "→", 125: "↓", 126: "↑"]
-        if let name = names[keyCode] { return name }
-        if let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
-           let rawData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) {
-            let data = Unmanaged<CFData>.fromOpaque(rawData).takeUnretainedValue()
-            if let bytes = CFDataGetBytePtr(data) {
-                return translatedName(bytes) ?? "键 \(keyCode)"
-            }
-        }
-        return "键 \(keyCode)"
-    }
-
-    private func translatedName(_ bytes: UnsafePointer<UInt8>) -> String? {
-        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
-        var deadKeyState: UInt32 = 0
-        var length = 0
-        var characters = [UniChar](repeating: 0, count: 8)
-        let result = UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0,
-                                   UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
-                                   &deadKeyState, characters.count, &length, &characters)
-        guard result == noErr, length > 0 else { return nil }
-        let name = String(decoding: characters.prefix(length), as: UTF16.self)
-        guard name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return nil }
-        return name.uppercased()
     }
 }

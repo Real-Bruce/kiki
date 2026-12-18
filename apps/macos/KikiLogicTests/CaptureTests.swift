@@ -95,6 +95,34 @@ struct CaptureTests {
         #expect(throws: EngineFailure.stale) { try state.takeDesktop(for: 42) }
     }
 
+    @Test func functionKeysUseTheirNamesForRecordedAndChosenShortcuts() {
+        let codes: [UInt16] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+        let recorded = codes.map { CaptureShortcut.recorded(code: $0, flags: [.control, .function]) }
+        #expect(recorded == CaptureShortcut.controlFunctionKeys)
+        #expect(recorded.map(\.displayName) == (1...12).map { "⌃F\($0)" })
+        #expect(CaptureShortcut.recorded(code: 122, flags: [.command, .function]).displayName == "⌘F1")
+        #expect(CaptureShortcut.recorded(code: 100, flags: [.option, .shift]).displayName == "⌥⇧F8")
+    }
+
+    @Test func controlFunctionKeyConflictKeepsWorkingShortcutAndAllowsRetry() {
+        let engine = FakeEngine()
+        let state = CaptureState(engine: engine)
+        state.prepare(handler: {})
+        for code: UInt16 in [122, 100] {
+            let candidate = CaptureShortcut.recorded(code: code, flags: [.control, .function])
+            let previous = state.shortcut
+            engine.rejectShortcut = true
+            state.changeShortcut(candidate, handler: {})
+            #expect(state.shortcut == previous)
+            #expect(state.shortcutRegistered)
+            #expect(state.shortcutError?.contains(candidate.displayName) == true)
+            engine.rejectShortcut = false
+            state.changeShortcut(candidate, handler: {})
+            #expect(state.shortcut == candidate)
+            #expect(state.shortcutError == nil)
+        }
+    }
+
     @Test func shortcutConflictPreservesCurrentValue() {
         let engine = FakeEngine()
         let state = CaptureState(engine: engine)

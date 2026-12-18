@@ -23,7 +23,7 @@ private struct KikiMenu: View {
 
     var body: some View {
         Button("开始截图") { delegate.startCapture() }
-        if state.shortcutError != nil {
+        if !state.shortcutRegistered {
             Text("截图快捷键不可用")
         } else {
             Text("截图快捷键 \(state.shortcut.displayName)")

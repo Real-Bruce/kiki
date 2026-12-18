@@ -1,6 +1,6 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.1**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.2**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 双平台安装包 · 2026-12-18
 
@@ -19,6 +19,8 @@ Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-18
+
+**U0-4a 功能键**　用户反馈 macOS 27、0.16.0 中 Control + F1 / F8 无法正常设置，功能键显示为键码。已统一 F1–F12 名称，允许直接选取 Control 组合，注册失败保留原绑定并提示检查冲突。完整 Swift 类型检查通过，待构建和亲测。
 
 **U2-1 窗口选取回归**　用户反馈悬停无法识别窗口，单击也无法选中，原构建号未提供。本机 Quartz 元数据中有覆盖整屏的 20 层窗口。已按指针所在屏幕跳过覆盖整屏的非普通层，保留局部面板遮挡。新增负坐标副屏用例修复前失败、修复后通过。[0.16.1 (234) 构建与自动验证通过](validation/macos/u2-1-a5f2377-234-dev.md)，源码 `a5f2377`，待用户复测 U2-1。
 
