@@ -57,3 +57,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-release.sh --windows
+
+  update-readme:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 更新 main 中英文 README 的 Windows 下载信息
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/update-release-readme.mjs --windows

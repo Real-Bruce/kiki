@@ -45,3 +45,13 @@ macOS 27.3 上用 Command Line Tools 执行 `scripts/macos/verify.sh platform-pu
 | --- | --- | --- |
 | [Windows 2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) | `kiki-v2.0.10-windows-x64-setup.exe` | `b1f657b4ccb2689ec810d472a4ed20a6160a2315c49de1c30ced1817972a99fa` |
 | [macOS 0.16.3](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3) | `kiki-v0.16.3-macos-arm64.dmg` | `27e6a8591e7214cb7587e47d8b09588f31fe5e0b04e6ae43c0390625f6e50438` |
+
+## 发布后自动更新下载入口
+
+在 `0ce3da1` 的两份 README 上加入按平台划分的标记。两个工作流在 Release 成功后分别运行 [`update-readme`](../../RELEASING.md#自动更新下载入口)。
+
+- 两份工作流通过 actionlint，`scripts/tests/release.sh` 的 Windows 和 macOS 独立发布检查均通过。
+- Node.js 24.24.0 执行 `node --test scripts/tests/update-release-readme.test.mjs`，6 项通过。覆盖双语一次提交、临时签名提示、并发时保留另一平台及人工修改、重复执行、旧版晚到、附件和文档异常、写入失败。
+- 临时 Git 仓库中用本地命令模拟 `gh api`，从脚本命令行入口验证版本与标签。用已保存的公开 Release 数据复核 macOS 0.16.3，两份 README 无需改动。模拟 Windows 2.0.11 首次独立发布，校验提交请求中的两个文件，均只有 Windows 下载行变化，重复运行未再请求提交。2.0.11 仅为测试数据。
+
+未向远端写入、创建正式标签或重新打包。下一次使用新工作流发布时，核对 `main` 的自动提交、两份 README 的下载链接与实际发布页。

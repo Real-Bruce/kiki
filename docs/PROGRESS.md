@@ -12,7 +12,9 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 [macOS 0.16.3](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3) 已从 `ccf5754` 独立发布。发布页注明使用临时签名，未经 Apple 公证。正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。Windows 原生安装测试留待 Windows 标签触发。
 
-修复中英文 README 的发布页空列表问题。Windows 2.0.10 和 macOS 0.16.3 均直连实际发布页及对应安装包。已[核对公开附件和 SHA-256](validation/engineering/independent-releases-2026-12-18.md#发布后下载复核)。后续按[发布说明](RELEASING.md#发布顺序)更新对应平台的链接。本次仅改文档，无新标签。
+提交 `0ce3da1` 修复了中英文 README 的发布页空列表问题。Windows 2.0.10 和 macOS 0.16.3 均直连实际发布页及对应安装包。已[核对公开附件和 SHA-256](validation/engineering/independent-releases-2026-12-18.md#发布后下载复核)。
+
+两端发布流程已加入 [`update-readme`](RELEASING.md#自动更新下载入口)。正式发布成功后自动向 `main` 提交中英文 README，只更新本平台的版本、下载入口、发布页及适用的公证提示。[本地测试和离线模拟通过](validation/engineering/independent-releases-2026-12-18.md#发布后自动更新下载入口)。本轮未变更应用版本或创建标签，待下一次平台发布确认 Actions 实际写入结果。
 
 <a id="mac-status"></a>
 

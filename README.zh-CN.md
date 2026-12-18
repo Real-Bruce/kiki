@@ -25,15 +25,21 @@ Windows 和 macOS 独立发布。[查看全部版本](https://github.com/Real-Br
 
 ### Windows
 
+<!-- release:windows -->
 [下载 Windows 2.0.10（EXE）](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe) · [发布说明与 SHA-256 校验文件](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10)
+<!-- /release:windows -->
 
 在 **Windows 11 x64** 上运行 `kiki-vX.Y.Z-windows-x64-setup.exe`，安装后从开始菜单打开。升级前请先从托盘退出旧版。
 
 ### macOS
 
+<!-- release:macos -->
 [下载 macOS 0.16.3（DMG）](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.16.3/kiki-v0.16.3-macos-arm64.dmg) · [发布说明与 SHA-256 校验文件](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3)
 
-在 **macOS 14 及以上的 Apple Silicon 设备**上打开 DMG，将 kiki 拖入「应用程序」，推出映像后启动。按 **Control + 1** 截图。此版本使用临时签名，未经 Apple 公证，系统可能阻止打开。Mac 版长截图仍在开发中。
+此版本使用临时签名，未经 Apple 公证，系统可能阻止打开。
+<!-- /release:macos -->
+
+在 **macOS 14 及以上的 Apple Silicon 设备**上打开 DMG，将 kiki 拖入「应用程序」，推出映像后启动。按 **Control + 1** 截图。Mac 版长截图仍在开发中。
 
 ### Windows 快捷键
 

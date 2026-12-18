@@ -25,15 +25,21 @@ Windows and macOS ship independently. [Browse all releases](https://github.com/R
 
 ### Windows
 
+<!-- release:windows -->
 [Download Windows 2.0.10 (.exe)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10)
+<!-- /release:windows -->
 
 On **Windows 11 x64**, run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki from the Start menu. Exit kiki from the tray before upgrading.
 
 ### macOS
 
+<!-- release:macos -->
 [Download macOS 0.16.3 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.16.3/kiki-v0.16.3-macos-arm64.dmg) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3)
 
-On **macOS 14+ with Apple Silicon**, open the DMG, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. This build has an ad hoc signature and has not been notarized by Apple. macOS may block it from opening. Scrolling capture is still in development on Mac.
+This build has an ad hoc signature and has not been notarized by Apple. macOS may block it from opening.
+<!-- /release:macos -->
+
+On **macOS 14+ with Apple Silicon**, open the DMG, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. Scrolling capture is still in development on Mac.
 
 ### Windows shortcuts
 

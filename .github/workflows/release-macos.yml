@@ -64,3 +64,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTARIZED: ${{ needs.build.outputs.notarized }}
         run: scripts/publish-release.sh --macos
+
+  update-readme:
+    needs: [build, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 更新 main 中英文 README 的 macOS 下载信息和公证提示
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTARIZED: ${{ needs.build.outputs.notarized }}
+        run: node scripts/update-release-readme.mjs --macos

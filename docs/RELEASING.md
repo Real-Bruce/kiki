@@ -13,11 +13,17 @@ Windows 按[已有规则](FEATURE_PLAN.md)递增版本，关于页、EXE 资源�
 
 只有新建的平台标签会触发对应工作流。普通分支推送、旧格式 `vX.Y.Z`、移动标签和删除标签均不出包。[发布检查](../scripts/release-version.sh)核对标签前缀和该平台版本，确认标签指向检出的提交，且提交已进入 `origin/main`。即使 main 后续有新提交，仍打包标签指向的源码。整个流程只读取所选平台的版本文件。
 
-[发布脚本](../scripts/publish-release.sh)复核标签和版本，校验安装包名称及 SHA-256，以附注标签的说明创建 `kiki Windows vX.Y.Z` 或 `kiki macOS vX.Y.Z`。每个 Release 只上传本平台安装包及同名的 `.sha256` 文件。GitHub 自动附带的源码归档与应用安装包无关。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
+[发布脚本](../scripts/publish-release.sh)复核标签和版本，校验安装包名称及 SHA-256，以附注标签的说明创建 `kiki Windows vX.Y.Z` 或 `kiki macOS vX.Y.Z`。每个 Release 只上传本平台安装包及同名的 `.sha256` 文件。GitHub 自动附带的源码归档与应用安装包无关。Windows 不再生成便携 ZIP。
 
-[英文 README](../README.md) 和 [中文 README](../README.zh-CN.md) 按平台直连已发布的安装包和[具体版本的发布页](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)，历史版本统一链接到[全部发布记录](https://github.com/Real-Bruce/kiki/releases)。Windows 不再生成便携 ZIP。
+构建任务只读仓库。`release` 和 `update-readme` 使用内置 `GITHUB_TOKEN` 的 `contents: write` 权限，分别用于创建 Release 和向 `main` 提交文档。仓库的 Actions 权限和分支规则需允许相应操作。
 
-本地运行 [`scripts/tests/release.sh`](../scripts/tests/release.sh) 可检查平台隔离、标签与附件校验、发布说明和公证提示。需要 Bash、已配置提交身份的 Git 和 `sha256sum`。测试只在临时仓库中创建测试标签，用本地命令记录发布参数。
+### 自动更新下载入口
+
+发布成功后，`update-readme` [按完整标签读取 Release](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)，确认正式发布页、安装包和同名校验文件均可用。[更新脚本](../scripts/update-release-readme.mjs)只改[英文 README](../README.md) 和[中文 README](../README.zh-CN.md) 中对应平台的版本号、安装包直链和发布页链接。macOS 还会根据本次公证结果保留或移除临时签名提示。首次独立发布 Windows 前，下载入口继续指向联合版 `v2.0.10`。
+
+请保留两份 README 的 `<!-- release:windows -->` 与 `<!-- /release:windows -->` 标记，以及对应的 `macos` 标记。手写说明放在标记之外。脚本读取 `main` 上同一提交的两份文件，通过 [createCommitOnBranch](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch) 一次提交。若期间 `main` 有新提交，脚本重新读取并合并修改，最多尝试三次。已有更新版本或内容相同时跳过提交。文档提交不会触发平台标签构建。
+
+本地运行 [`scripts/tests/release.sh`](../scripts/tests/release.sh) 可检查平台隔离、标签与附件校验、发布说明和公证提示。需要 Bash、已配置提交身份的 Git 和 `sha256sum`。运行 [`node --test scripts/tests/update-release-readme.test.mjs`](../scripts/tests/update-release-readme.test.mjs) 可检查双语更新、并发提交和失败处理。两组测试均不连接 GitHub。
 
 ### macOS 签名与公证
 
@@ -82,6 +88,6 @@ scripts/release-version.sh "--$platform" "$tag"
 git push origin "refs/tags/$tag"
 ```
 
-失败时先查看对应任务。若只涉及环境或凭据，可在修复后重跑原工作流。修改发布源码时使用新版本和新标签。
+发布后检查 `update-readme` 的结果。若只有该任务失败，Release 已发布。修复权限或 `main` 上的 README 标记后，在 Actions 选择 **Re-run failed jobs**，无需重新打标签或创建 Release。修改发布源码时使用新版本和新标签。
 
-发布成功后，仅更新两个 README 中该平台的版本号、安装包直链和发布页链接。macOS 同时核对签名及公证提示。使用实际 Release 的完整标签和附件名，确认发布页显示目标版本，下载的安装包与同名 `.sha256` 一致。GitHub 的标签前缀搜索可能返回空页，单凭 HTTP 200 无法确认版本可见。
+自动提交成功后，在干净的本地 `main` 上运行 `git pull --ff-only origin main` 同步文档，再进行后续开发。抽查下载入口时，核对发布页的完整标签及安装包的 SHA-256。GitHub 的标签前缀搜索可能返回空页，单凭 HTTP 200 无法确认版本可见。
