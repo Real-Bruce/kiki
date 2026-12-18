@@ -45,7 +45,7 @@ crates/kiki-macos/           macOS 系统适配和 C 接口，staticlib
 - [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../apps/windows/src/main.rs)直接启动 Windows，[build.rs](../apps/windows/build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
 - Windows 通过 `crate::core` 别名引用 `kiki-core`。Windows 和 Apple 的平台依赖按目标隔离。Mac 验证入口显式测试核心和 Mac 包。
 - Rust 采用 [staticlib](https://doc.rust-lang.org/reference/linkage.html#r-link.staticlib) 链接到 App。通过小型 C 头文件和模块映射导入 Swift。候选依赖为 `objc2` 及按需启用的 [ScreenCaptureKit 绑定](https://docs.rs/objc2-screen-capture-kit/latest/objc2_screen_capture_kit/)等框架绑定，用于对象生命周期、协议和回调。先实测 SDK 覆盖、最低 Rust 版本、许可与 Release 增量，再固定版本。优先用系统框架处理颜色、文字和编码。
-- Mac 版在 [Info.plist](../apps/macos/Settings/Info.plist) 单独维护构建号和营销版本，计划使用 `macos-vX.Y.Z` 标签。现有 [Windows 发布工作流](../.github/workflows/release.yml)监听 `vX.Y.Z`，沿用根 `VERSION`。
+- 两端共用根目录 [VERSION](../VERSION) 和 `vX.Y.Z` 标签。[发布工作流](../.github/workflows/release.yml)并行构建 Windows 安装程序和 macOS DMG。Mac 的 [Info.plist](../apps/macos/Settings/Info.plist) 在构建时写入产品版本和独立的内部构建号。
 
 ### 现有源码能复用什么
 
@@ -150,7 +150,7 @@ Rust 经 Core Graphics、Core Text 为预览和导出共用几何与文字布局
 ### 开发与分发
 
 1. **开发和试用**　M0–M5 直接生成独立的 `kiki.app`。从访达启动，验证无需 Xcode、Rust 工具链或项目目录即可运行。检查可执行文件仅含 arm64、最低部署版本为 14.0，并在 macOS 14 上验证所有较新 API 的降级路径。
-2. **正式分发**　按 [Apple 磁盘映像打包指南](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)使用 Developer ID Application、Hardened Runtime 与安全时间戳签署应用。创建只读 `kiki-vX.Y.Z-macos-arm64.dmg`，内含 `kiki.app` 与指向 `/Applications` 的快捷方式，再签署 DMG。按 [Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)仅提交最外层 DMG，成功后将票据附到 DMG，验证后计算最终 SHA-256。
+2. **正式分发**　按 [Apple 磁盘映像打包指南](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)使用 Developer ID Application、Hardened Runtime 与安全时间戳签署应用。创建只读 `kiki-vX.Y.Z-macos-arm64.dmg`，内含 `kiki.app` 与指向 `/Applications` 的快捷方式，再签署 DMG。按 [Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)仅提交最外层 DMG，成功后将票据附到 DMG，验证后计算最终 SHA-256。按用户确认，Actions 未配齐分发凭据时仍发布临时签名的 DMG，发布说明明确标记未经公证和系统拦截风险，见[打包与发布](RELEASING.md)。
 3. **安装验收**　挂载正式映像，将应用拖到「应用程序」，推出映像后首次启动。验证 Gatekeeper、权限申请、⌃1 截图及覆盖升级时保留配置。外部提交、公证、发布均另行授权。证书、密钥、用户配置和截图缓存不入库。
 4. **后续可选渠道**　评估 [Homebrew Cask](https://docs.brew.sh/Cask-Cookbook) 复用同一版本的 DMG 与校验值，限定 macOS 14 及以上、Apple Silicon。首版不创建或发布 Cask。
 

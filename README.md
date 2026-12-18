@@ -1,6 +1,6 @@
 # kiki
 
-A lightweight, native screenshot and annotation tool for **Windows 11 x64**. Capture a region, mark what matters, and copy, save, or pin the result above other windows. Built with Rust and Windows graphics APIs; just extract the ZIP and run.
+A lightweight, native screenshot and annotation tool for **Windows 11 x64** and **macOS 14+ on Apple Silicon**. Capture a region, mark what matters, and copy, save, or pin the result above other windows.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -8,7 +8,7 @@ A lightweight, native screenshot and annotation tool for **Windows 11 x64**. Cap
 
 ![kiki capture toolbar, with all tools enabled](docs/screenshots/upgrade-v2/toolbar-light.png)
 
-## Features
+## Windows features
 
 - **Capture:** select a region, a visible window, or the current screen.
 - **Annotate:** editable rectangles, arrows, pen strokes, text, mosaic regions, and numbered markers, with undo and redo. Move and rotate text after placing it.
@@ -21,7 +21,12 @@ The application interface is currently in **Simplified Chinese**. Rectangle, arr
 
 ## Get started
 
-Download the Windows x64 ZIP from [Releases](https://github.com/Real-Bruce/kiki/releases), extract it, and launch `kiki.exe`. No Rust toolchain or installer is required.
+Choose your installer from [Releases](https://github.com/Real-Bruce/kiki/releases).
+
+- **Windows 11 x64** — Run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki from the Start menu. Exit kiki from the tray before upgrading.
+- **macOS 14+ on Apple Silicon** — Open `kiki-vX.Y.Z-macos-arm64.dmg`, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. Check the release notes for signing details. macOS may block releases without Apple notarization. Scrolling capture is still in development on Mac.
+
+### Windows shortcuts
 
 1. Press **Ctrl+Alt+A** or choose **开始截图** (Start capture) from the tray menu. The global shortcut is configurable.
 2. Drag to select a region, or click a highlighted window. Add annotations using the toolbar.
@@ -31,7 +36,7 @@ While entering text, **Enter** inserts a new line and **Ctrl+Enter** finishes ed
 
 For a pinned image, drag to move, use the wheel to zoom, press **Ctrl+0** to restore its original scale, or **Esc** to close it. Copying and pinning do not automatically save files. Closing Settings leaves kiki in the tray; use the tray menu to exit.
 
-Settings are stored in `%LOCALAPPDATA%\kiki`, independently of the extracted application folder. See the [usage guide (中文)](docs/USAGE.md) for editing controls and output behavior.
+Settings are stored in `%LOCALAPPDATA%\kiki`, independently of the installation folder. See the [usage guide (中文)](docs/USAGE.md) for editing controls and output behavior.
 
 Scrolling capture is limited to one screen and manual vertical scrolling. Entering it discards the current annotations, text draft, and undo/redo history, including if capture fails or is canceled. A known stitching issue remains on the Codex in-app browser Daily page. HDR-to-SDR conversion is unfinished; real multi-monitor and mixed-DPI validation remains incomplete. See [current limitations and validation status (中文)](docs/PROGRESS.md).
 
@@ -71,7 +76,7 @@ Follow the system theme or choose light or dark mode.
 
 The [Windows app](apps/windows) is the default Cargo workspace member. The [macOS app](apps/macos) has its own [build and test scripts](docs/MACOS_DEVELOPMENT_PLAN.md#checks). Both apps use [kiki-core](crates/kiki-core). Run the Windows commands below from the repository root.
 
-Build on Windows 11 x64 with MSVC Build Tools, the Windows SDK, and PowerShell 7. The repository pins **Rust 1.88.0**, uses **Rust 2024**, and commits `Cargo.lock`. The native UI uses Win32, Direct2D, and DirectWrite; image encoding uses WIC.
+Build on Windows 11 x64 with MSVC Build Tools, the Windows SDK, and PowerShell 7. Packaging requires NSIS 3.13. The repository pins **Rust 1.88.0**, uses **Rust 2024**, and commits `Cargo.lock`. The native UI uses Win32, Direct2D, and DirectWrite; image encoding uses WIC.
 
 ```powershell
 cargo fmt --all -- --check
@@ -82,7 +87,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Portable packages and SHA-256 checksums go to `dist/`. The Windows version comes from [VERSION](VERSION).
+The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Both installers and their SHA-256 checksums go to `dist/`. Both apps use [VERSION](VERSION).
 
 Design, implementation, and validation guides are organized [by module](docs/modules/README.md). See [development and diagnostics](docs/DEVELOPMENT.md), [packaging and releases](docs/RELEASING.md), and [AGENTS.md](AGENTS.md) before contributing. Engineering documents are maintained in Simplified Chinese. When reporting a bug, include your Windows version, display resolution and scaling, reproduction steps, and expected behavior.
 
@@ -90,4 +95,4 @@ Design, implementation, and validation guides are organized [by module](docs/mod
 
 This project is licensed under the [MIT License](LICENSE).
 
-Third-party components retain their respective licenses. Their license texts are included in the portable ZIP. See [third-party licenses](docs/THIRD_PARTY_LICENSES.md).
+Third-party components retain their respective licenses. Their license texts are included with the installed apps. See [third-party licenses](docs/THIRD_PARTY_LICENSES.md).

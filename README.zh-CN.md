@@ -1,6 +1,6 @@
 # kiki
 
-轻量的 **Windows 11 x64** 原生截图、标注与置顶贴图工具。框选画面、添加标注，再复制、保存或贴在其他窗口上方。使用 Rust 与 Windows 原生图形能力实现，解压即可运行。
+轻量的原生截图、标注与置顶贴图工具，支持 **Windows 11 x64** 和 **macOS 14 及以上版本的 Apple Silicon 设备**。框选画面、添加标注，再复制、保存或贴在其他窗口上方。
 
 [English](README.md) · **简体中文**
 
@@ -8,7 +8,7 @@
 
 ![kiki 全工具截图工具条](docs/screenshots/upgrade-v2/toolbar-light.png)
 
-## 功能
+## Windows 版功能
 
 - **截图：** 区域、可见窗口和当前屏幕截图。
 - **标注：** 可编辑的矩形、箭头、画笔、文字、马赛克及顺序编号，支持撤销与重做，文字可移动和旋转。
@@ -21,7 +21,12 @@
 
 ## 下载与使用
 
-从 [Releases](https://github.com/Real-Bruce/kiki/releases) 下载 Windows x64 ZIP，解压后运行 `kiki.exe`，无需安装 Rust 或开发工具。
+从 [Releases](https://github.com/Real-Bruce/kiki/releases) 选择对应平台的安装包。
+
+- **Windows 11 x64**　运行 `kiki-vX.Y.Z-windows-x64-setup.exe`，安装后从开始菜单打开。升级前请先从托盘退出旧版。
+- **macOS 14 及以上，Apple Silicon**　打开 `kiki-vX.Y.Z-macos-arm64.dmg`，将 kiki 拖入「应用程序」，推出映像后启动。按 **Control + 1** 截图。请留意发布说明中的签名提示，未经 Apple 公证的版本可能被系统拦截。Mac 版长截图仍在开发中。
+
+### Windows 快捷键
 
 1. 按默认快捷键 **Ctrl+Alt+A**，或从托盘菜单选择「开始截图」；快捷键可以在设置中修改。
 2. 拖动框选，或单击高亮窗口，再通过工具条添加标注。
@@ -71,7 +76,7 @@
 
 [Windows 应用](apps/windows)是 Cargo 工作区的默认成员。[macOS 应用](apps/macos)使用独立的[构建与测试脚本](docs/MACOS_DEVELOPMENT_PLAN.md#checks)。两端共用 [kiki-core](crates/kiki-core)。以下 Windows 命令从仓库根目录运行。
 
-需要 Windows 11 x64、MSVC Build Tools、Windows SDK 和 PowerShell 7。仓库固定 **Rust 1.88.0**、**2024 edition** 并提交 `Cargo.lock`。使用 Win32、Direct2D、DirectWrite 实现原生 UI，使用 WIC 编码图片。
+需要 Windows 11 x64、MSVC Build Tools、Windows SDK 和 PowerShell 7。生成安装程序需要 NSIS 3.13。仓库固定 **Rust 1.88.0**、**2024 edition** 并提交 `Cargo.lock`。使用 Win32、Direct2D、DirectWrite 实现原生 UI，使用 WIC 编码图片。
 
 ```powershell
 cargo fmt --all -- --check
@@ -82,7 +87,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，ZIP 与 SHA-256 校验文件在 `dist/`。Windows 版本来自 [VERSION](VERSION)。
+程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，两端安装包与 SHA-256 校验文件在 `dist/`。两个平台的版本均来自 [VERSION](VERSION)。
 
 设计、开发与验证资料按[功能模块](docs/modules/README.md)组织。修改前阅读[开发与诊断](docs/DEVELOPMENT.md)、[打包与发布](docs/RELEASING.md)和 [AGENTS.md](AGENTS.md)。工程文档使用简体中文。报告问题时请提供 Windows 版本、屏幕分辨率与缩放、复现步骤及预期结果。
 
@@ -90,4 +95,4 @@ cargo build --release --locked
 
 本项目采用 [MIT 开源协议](LICENSE)。
 
-第三方组件保留各自的许可证。许可原文随便携 ZIP 提供。 [第三方许可说明](docs/THIRD_PARTY_LICENSES.md)
+第三方组件保留各自的许可证。许可原文随两端应用提供。 [第三方许可说明](docs/THIRD_PARTY_LICENSES.md)

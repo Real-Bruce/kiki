@@ -1,12 +1,18 @@
 # 当前进度
 
-Windows 版更新于 2026-12-02。当前源码和最近本地标记版本均为 **v2.0.10**，已合入本地 main，自动检查、便携包核对和用户真机验收通过（[VERSION](../VERSION)）。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+两端应用共用 [VERSION](../VERSION)，当前为 **2.0.10**。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+
+## 双平台安装包 · 2026-12-18
+
+`macos` 分支已实现[双平台发布工作流](RELEASING.md)。提交主题为 `ci(release): build Windows and macOS installers from one version tag`。新建的 `vX.Y.Z` 标签需与 VERSION 一致且提交已进入 main。Windows 当前用户安装程序与 macOS DMG 并行构建，检查通过后同一次发布。Windows 停止提供便携 ZIP。macOS 分发凭据未配齐时按用户选择保留临时签名，在 Release 提示未经公证和系统拦截风险。
+
+工作流静态检查、隔离标签及发布模拟、PowerShell 与 NSIS 测试文件打包、Mac 固定签名构建和临时签名 DMG 验证通过。未合入 main、推送或发布。下一步在 Windows 运行器验证真实安装、覆盖与卸载，按 [U6-1、U6-2](validation/macos/README.md#u6) 亲测 Mac 安装与升级。远端运行和正式签名公证未验。[验证范围](validation/engineering/installers-2026-12-18.md)
 
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-18
 
-**M4.4 动态工具条已通过用户复测。** 当前固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
+**M4.4 动态工具条已通过用户复测。** 用户上次复测的固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
 macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
 
@@ -14,7 +20,7 @@ macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 
 
 从该提交用 Command Line Tools 和 Xcode 分别构建 `0.16.0 (23)`，两份应用均通过固定签名检查。Rust 默认和全特性各 65 项通过，Swift 两套各 61 项通过。马赛克预览用例在两套环境各超时一次，重跑通过，保留间歇性失败记录。交付包为 `dist/macos/apps-1be0219-23-dev/kiki.app`，新包未做界面验收。[构建与验证](validation/macos/apps-1be0219-23-dev.md)
 
-**试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 应用构建统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
+**试用包录屏授权**　用户已通过 [U0-5](validation/macos/README.md#u0)，确认从 M2.2 换到 M2.3 可沿用录屏授权。按用户要求，后续 macOS 开发与试用包统一使用本机固定的 Apple Development 证书与 `com.realbruce.kiki`。签名配置缺失、签名失败或身份不符时停止出包。[配置与检查](validation/macos/signing.md)
 
 | 阶段 | 代码 | 自动验证 | 用户亲测 | 交接 |
 | --- | --- | --- | --- | --- |
@@ -257,7 +263,7 @@ F01–F12 已实现并按下表记录放行；已实现能力不因环境待验�
 2. HDR → SDR 色彩路径尚未完成，现有 SDR 结果不代表 HDR 支持。
 3. 不同环境下的中文 IME、重编取消、系统主题广播和登录自启仍待验证；各功能特有缺项保留在对应报告。
 4. 200% 后续截图时延波动仍待复核；性能口径与未达标样本保留在 [P7](validation/engineering/P7.md)。
-5. 独立无开发工具的 Windows 11 x64 系统仍需验收 ZIP。
+5. 独立无开发工具的 Windows 11 x64 系统仍需验收新安装程序。
 6. 公开图库已纳入浅深色截图设置的参数和圆角区域。深色截图工具条及关于页仍待补图。
 
 历史修改与旧版验证见 [实施历史](IMPLEMENTATION_HISTORY.md)，用户可见变化见 [版本变更](CHANGELOG.md)。

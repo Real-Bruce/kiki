@@ -2,7 +2,7 @@
 
 [模块索引](README.md) · [当前进度](../PROGRESS.md) · [使用说明](../USAGE.md)
 
-Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。Windows 版本来自 VERSION，发布包为 Windows x64 ZIP。构建、诊断及性能结果分别记录。
+Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/COM/GPU 及 unsafe 限于平台层。两端版本来自 VERSION，发布 Windows x64 安装程序和 macOS arm64 DMG。构建、诊断及性能结果分别记录。
 
 ## 设计与行为
 
@@ -22,10 +22,12 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 | [scripts/macos/verify.sh](../../scripts/macos/verify.sh) | macOS 测试、构建和签名验证 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | 已验证工具链 |
 | [apps/windows/build.rs](../../apps/windows/build.rs) | Windows 构建元数据与资源编译 |
-| [VERSION](../../VERSION) | Windows 版本 |
+| [VERSION](../../VERSION) | 双平台发布版本 |
 | [apps/windows/src/diagnostics/mod.rs](../../apps/windows/src/diagnostics/mod.rs) | 显式诊断入口 |
 | [apps/windows/src/diagnostics/performance.rs](../../apps/windows/src/diagnostics/performance.rs) | 性能采样 |
-| [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | ZIP 与校验值 |
+| [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | Windows 安装程序与校验值 |
+| [scripts/macos/package-dmg.sh](../../scripts/macos/package-dmg.sh) | macOS 磁盘映像与校验值 |
+| [release.yml](../../.github/workflows/release.yml) | 校验 main 版本标签、并行打包和合并发布 |
 | [scripts/Measure-Performance.ps1](../../scripts/Measure-Performance.ps1) | 性能测量 |
 | [scripts/Measure-Startup.ps1](../../scripts/Measure-Startup.ps1) | 启动时延 |
 | [scripts/Measure-Idle.ps1](../../scripts/Measure-Idle.ps1) | 闲置采样 |
@@ -34,11 +36,12 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 
 ## 验证与记录
 
-命令见开发说明；本地原生集成测试可能受热键、桌面权限和沙箱影响，记录原始失败。性能注明 Release/diagnostics、机器、显示器、样本与计时边界，不清空工作集。文档整理不重建 ZIP、不提高应用版本、不代替实机验收。
+命令见开发说明；本地原生集成测试可能受热键、桌面权限和沙箱影响，记录原始失败。性能注明 Release/diagnostics、机器、显示器、样本与计时边界，不清空工作集。文档整理不重建安装包、不提高应用版本、不代替实机验收。
 
 [COMMON 用例](../ACCEPTANCE_PLAN.md#common)
 
 - [DOCS_REFRESH.md](../validation/engineering/DOCS_REFRESH.md)
+- [双平台安装包与发布工作流](../validation/engineering/installers-2026-12-18.md)
 - [Windows 源码目录整理](../validation/engineering/windows-layout-2026-12-18.md)
 - [双平台应用工程目录迁移](../validation/engineering/apps-layout.md)
 - [FEATURE_BASELINE.md](../validation/engineering/FEATURE_BASELINE.md)

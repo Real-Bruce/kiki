@@ -2,8 +2,9 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
-if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
-    printf '用法：%s <阶段-提交短哈希-构建号>\n' "$0" >&2
+if [[ $# -lt 1 || $# -gt 2 || ! "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ||
+    ( $# == 2 && "$2" != --for-dmg ) ]]; then
+    printf '用法：%s <构建目录名> [--for-dmg]\n' "$0" >&2
     exit 2
 fi
 
@@ -13,28 +14,38 @@ if [[ -e "$destination" ]]; then
     exit 2
 fi
 
-identity="$(macos_signing_identity)"
+version="$("$root/scripts/release-version.sh")"
+build_number="$(git rev-list --count HEAD)"
+if [[ "${2:-}" == --for-dmg ]]; then
+    # 分发用中间包不读取本机开发证书。正式签名在封装 DMG 前进行。
+    identity=-
+else
+    identity="$(macos_signing_identity)"
+fi
 
 mkdir -p "$artifacts" "$root/dist/macos"
 staging="$(mktemp -d "$root/dist/macos/.build.XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 app="$staging/kiki.app"
 
-# Xcode build settings cannot read the plain fingerprint file directly.
-printf 'KIKI_SIGNING_IDENTITY = %s\n' "$identity" > "$staging/Signing.xcconfig"
-mv -f "$staging/Signing.xcconfig" "$artifacts/Signing.xcconfig"
+if [[ "$identity" != - ]]; then
+    printf 'KIKI_SIGNING_IDENTITY = %s\nMARKETING_VERSION = %s\nCURRENT_PROJECT_VERSION = %s\n' \
+        "$identity" "$version" "$build_number" > "$staging/Signing.xcconfig"
+    mv -f "$staging/Signing.xcconfig" "$artifacts/Signing.xcconfig"
+fi
 
-if has_xcode; then
-    build_rust --release
+build_rust --release
+if [[ "$identity" != - ]] && has_xcode; then
     products="$artifacts/XcodeProducts"
     xcodebuild "${xcode_options[@]}" -scheme Kiki -configuration Release \
         "CONFIGURATION_BUILD_DIR=$products" build >&2
     ditto "$products/kiki.app" "$app"
 else
-    printf '使用 Command Line Tools 构建 SwiftUI 应用。\n' >&2
-    build_rust --release
+    printf '使用 swiftc 构建 SwiftUI 应用。\n' >&2
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$macos_app/Settings/Info.plist" "$app/Contents/Info.plist"
+    plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$build_number" "$app/Contents/Info.plist"
     cp "$macos_app/Settings/Kiki.icns" "$app/Contents/Resources/"
     cp LICENSE "$app/Contents/Resources/LICENSE.txt"
     link_flags=()
@@ -46,16 +57,20 @@ else
     codesign --force --sign "$identity" "$app"
 fi
 
+[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$version" ]]
+[[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$build_number" ]]
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 binary="$app/Contents/MacOS/$executable"
 [[ "$(xcrun lipo -archs "$binary")" == arm64 ]]
 build_version="$(xcrun vtool -show-build "$binary")"
 printf '%s\n' "$build_version"
 printf '%s\n' "$build_version" | awk '$1 == "minos" && $2 == "14.0" { valid=1 } END { exit !valid }'
-requirement='identifier "com.realbruce.kiki" and anchor apple generic'
-requirement+=" and certificate leaf = H\"$identity\""
+requirement='identifier "com.realbruce.kiki"'
+if [[ "$identity" != - ]]; then
+    requirement+=" and anchor apple generic and certificate leaf = H\"$identity\""
+fi
 codesign --verify --deep --strict -R "=$requirement" "$app"
-printf '已验证固定开发签名和应用标识。\n'
+printf '已验证签名、应用标识和版本 %s (%s)。\n' "$version" "$build_number"
 dependencies="$(xcrun otool -L "$binary")"
 printf '%s\n' "$dependencies"
 printf '%s\n' "$dependencies" | awk 'NR > 1 && $1 !~ /^\/(System\/Library\/|usr\/lib\/)/ { invalid=1 } END { exit invalid }'

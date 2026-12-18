@@ -13,7 +13,18 @@ if ($PSBoundParameters.ContainsKey('Tag') -and $Tag -cne $releaseTag) {
 $target = 'x86_64-pc-windows-msvc'
 $targetDir = Join-Path $repo 'target'
 $dist = Join-Path $repo 'dist'
-$zipName = "kiki-$releaseTag-windows-x64.zip"
+$installerName = "kiki-$releaseTag-windows-x64-setup.exe"
+$compiler = Get-Command makensis.exe -CommandType Application -ErrorAction SilentlyContinue
+if (!$compiler) {
+    foreach ($base in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
+        $path = Join-Path $base 'NSIS/makensis.exe'
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $compiler = Get-Command $path
+            break
+        }
+    }
+    if (!$compiler) { throw '找不到 makensis.exe，请安装 NSIS 3.13。' }
+}
 
 Push-Location -LiteralPath $repo
 try {
@@ -68,14 +79,20 @@ try {
         $licenseText = ($licenseSections -join "`n`n") -replace '\r?\n', "`r`n"
         [IO.File]::WriteAllText((Join-Path $payload 'LICENSE.txt'), "$licenseText`r`n")
 
-        $zip = Join-Path $stage.FullName $zipName
-        [IO.Compression.ZipFile]::CreateFromDirectory($payload, $zip, 'Optimal', $false)
-        $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $zipName" -Encoding ascii
+        $installer = Join-Path $stage.FullName $installerName
+        & $compiler.Source /WX /INPUTCHARSET UTF8 "/DVERSION=$version" "/DPAYLOAD=$payload" "/DOUTPUT=$installer" scripts/windows/installer.nsi
+        if ($LASTEXITCODE -ne 0) {
+            throw 'NSIS 安装包构建失败。'
+        }
+        if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -cne $version) {
+            throw '安装程序版本与 VERSION 不一致。'
+        }
+        $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText("$installer.sha256", "$hash  $installerName`n")
 
-        Move-Item -LiteralPath $zip, "$zip.sha256" -Destination $dist -Force
-        Write-Output (Join-Path $dist $zipName)
-        Write-Output (Join-Path $dist "$zipName.sha256")
+        Move-Item -LiteralPath $installer, "$installer.sha256" -Destination $dist -Force
+        Write-Output (Join-Path $dist $installerName)
+        Write-Output (Join-Path $dist "$installerName.sha256")
     } finally {
         $stagePath = (Resolve-Path -LiteralPath $stage.FullName).ProviderPath
         $distPath = (Resolve-Path -LiteralPath $dist).ProviderPath

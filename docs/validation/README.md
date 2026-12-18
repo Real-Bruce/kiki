@@ -6,7 +6,7 @@
 
 当前本地版本检查见 [v2.0.7 设置文字排版](settings/settings-typography-v2.0.7.md)（按用户要求合入 main 并标记版本，界面由用户人工检查），前次最窄工具条包含关系见 [v2.0.6](settings/toolbar-contained-v2.0.6.md)，前次缩进见 [v2.0.5](settings/toolbar-inset-v2.0.5.md)。最近本地放行检查及用户验收见 [v2.0.4 圆角比例与背景](settings/corner-balanced-v2.0.4.md)，前次实拍与滑杆修复见 [v2.0.3](settings/slider-corner-v2.0.3.md)，此前截图页记录见 [v2.0.2](settings/capture-refinement-v2.0.2.md)，导航及通用页记录见 [v2.0.1](settings/settings-refinement-v2.0.1.md)，整体升级记录见 [v2.0.0](settings/ui-upgrade-v2.0.0.md)。上一放行版本见 [v1.0.24 长截图实时遮罩](long-capture/long-capture-v1.0.24.md)。旧设置页通过样张可从对应报告中的 Git 历史链接查看，失败对照图保留在报告旁。
 
-最近工程验证见 [Windows 源码目录整理](engineering/windows-layout-2026-12-18.md)和[双平台应用工程目录迁移](engineering/apps-layout.md)。
+最近工程验证见[双平台安装包与发布工作流](engineering/installers-2026-12-18.md)、[Windows 源码目录整理](engineering/windows-layout-2026-12-18.md)和[双平台应用工程目录迁移](engineering/apps-layout.md)。
 
 ## 普通截图与工具条
 

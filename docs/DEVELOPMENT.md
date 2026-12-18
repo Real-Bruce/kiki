@@ -19,7 +19,7 @@ cargo test --workspace --all-features --locked
 cargo build --release --locked
 ```
 
-程序位于 target/x86_64-pc-windows-msvc/release/kiki.exe。打包见 [发布说明](RELEASING.md)，交互说明见 [使用说明](USAGE.md)。
+程序位于 target/x86_64-pc-windows-msvc/release/kiki.exe。Windows 安装包使用 NSIS 3.13 构建。两端打包与签名见 [发布说明](RELEASING.md)，交互说明见 [使用说明](USAGE.md)。
 
 原生集成测试访问热键、注册表、窗口和原子文件操作，受限沙箱可能拒绝这些调用。区分环境失败与产品失败，在有权限的桌面会话复测并保留原结果。若受限 TEMP 导致 Rust 归档重命名失败，可将当前构建进程的 TEMP/TMP 指向仓库内忽略的 artifacts/build-tmp。
 
@@ -30,7 +30,7 @@ cargo build --release --locked
 | 路径 | 职责 |
 | --- | --- |
 | [apps/windows](../apps/windows) | Windows 应用包与资源编译脚本，功能模块直接放在 [src](../apps/windows/src) 下 |
-| apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本见 [Info.plist](../apps/macos/Settings/Info.plist) |
+| apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本从根目录 [VERSION](../VERSION) 注入 [Info.plist](../apps/macos/Settings/Info.plist) |
 | crates/kiki-core/src | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
 | crates/kiki-macos | macOS 系统交互和供 Swift 调用的 Rust 静态库与头文件 |
 | resources | 编译和分发使用的图标、清单、许可原文 |
