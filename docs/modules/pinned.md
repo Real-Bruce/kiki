@@ -17,10 +17,10 @@
 | 源码 | 职责 |
 | --- | --- |
 | [crates/kiki-core/src/pinned.rs](../../crates/kiki-core/src/pinned.rs) | 缩放与位置模型 |
-| [apps/windows/src/platform/windows/pinned/mod.rs](../../apps/windows/src/platform/windows/pinned/mod.rs) | 窗口与操作 |
-| [apps/windows/src/platform/windows/pinned/render.rs](../../apps/windows/src/platform/windows/pinned/render.rs) | 浮窗绘制 |
-| [apps/windows/src/platform/windows/graphics/device.rs](../../apps/windows/src/platform/windows/graphics/device.rs) | 与编辑、设置共用的设备与资源 |
-| [apps/windows/src/platform/windows/output/mod.rs](../../apps/windows/src/platform/windows/output/mod.rs) | 复制与保存 |
+| [apps/windows/src/pinned/mod.rs](../../apps/windows/src/pinned/mod.rs) | 窗口与操作 |
+| [apps/windows/src/pinned/render.rs](../../apps/windows/src/pinned/render.rs) | 浮窗绘制 |
+| [apps/windows/src/graphics/device.rs](../../apps/windows/src/graphics/device.rs) | 与编辑、设置共用的设备与资源 |
+| [apps/windows/src/output/mod.rs](../../apps/windows/src/output/mod.rs) | 复制与保存 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

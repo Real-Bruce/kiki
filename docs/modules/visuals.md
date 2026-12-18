@@ -25,11 +25,11 @@
 
 | 源码 | 职责 |
 | --- | --- |
-| [apps/windows/src/platform/windows/ui/palette.rs](../../apps/windows/src/platform/windows/ui/palette.rs) | 主题颜色 |
-| [apps/windows/src/platform/windows/ui/toolbar_icons.rs](../../apps/windows/src/platform/windows/ui/toolbar_icons.rs) | 线性工具图标 |
-| [apps/windows/src/platform/windows/ui/icon.rs](../../apps/windows/src/platform/windows/ui/icon.rs) | 应用图标 |
-| [apps/windows/src/platform/windows/editor/render.rs](../../apps/windows/src/platform/windows/editor/render.rs) | 选区绘制 |
-| [apps/windows/src/platform/windows/settings/render.rs](../../apps/windows/src/platform/windows/settings/render.rs) | 设置面板绘制 |
+| [apps/windows/src/ui/palette.rs](../../apps/windows/src/ui/palette.rs) | 主题颜色 |
+| [apps/windows/src/ui/toolbar_icons.rs](../../apps/windows/src/ui/toolbar_icons.rs) | 线性工具图标 |
+| [apps/windows/src/ui/icon.rs](../../apps/windows/src/ui/icon.rs) | 应用图标 |
+| [apps/windows/src/editor/render.rs](../../apps/windows/src/editor/render.rs) | 选区绘制 |
+| [apps/windows/src/settings/render.rs](../../apps/windows/src/settings/render.rs) | 设置面板绘制 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

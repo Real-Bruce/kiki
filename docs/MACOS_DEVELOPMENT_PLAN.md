@@ -74,7 +74,7 @@
 **M1.1　共享核心独立提交**
 
 1. 整体迁出 `src/core` 下的 geometry、display、selection、session、annotation、config、image、pinned、long_image，组织为 `crates/kiki-core`。先保持算法与命名，Windows 入口可用 `use kiki_core as core` 保留 `crate::core` 路径。在新包根处理原有内部路径，更新受影响的模块文档和源码链接。
-2. 核查 [圆角预览](../apps/windows/src/platform/windows/editor/rounded_frame.rs)调用的 `arc_pixel_area` 跨包可见性。`Editor::can_redo`、`begin`、`Stitcher::new/image`、`thumbnail`、`fixture` 当前有测试或 diagnostics 条件。用明确的测试支持特性和开发依赖解决跨包单测可见性，转发 diagnostics，正常 Release 不带测试夹具。
+2. 核查 [圆角预览](../apps/windows/src/editor/rounded_frame.rs)调用的 `arc_pixel_area` 跨包可见性。`Editor::can_redo`、`begin`、`Stitcher::new/image`、`thumbnail`、`fixture` 当前有测试或 diagnostics 条件。用明确的测试支持特性和开发依赖解决跨包单测可见性，转发 diagnostics，正常 Release 不带测试夹具。
 3. 比对抽取前后的测试清单与输出夹具。Windows 的 `--workspace` 仍会包含 Mac 包，仅设置默认成员不够。验证从仓库根目录默认构建 Windows 应用和指定 `--bin kiki` 都可用。不能运行的 Windows 检查单列，继续 Mac 独立工作。
 
 **M1.2　会话和单屏框选**

@@ -25,10 +25,10 @@
 | --- | --- |
 | [crates/kiki-core/src/annotation.rs](../../crates/kiki-core/src/annotation.rs) | 对象、命中、编辑与历史 |
 | [crates/kiki-core/src/config.rs](../../crates/kiki-core/src/config.rs) | 参数范围与默认值 |
-| [apps/windows/src/platform/windows/ui/parameter_control.rs](../../apps/windows/src/platform/windows/ui/parameter_control.rs) | 滑杆与数值输入 |
-| [apps/windows/src/platform/windows/editor/text_input.rs](../../apps/windows/src/platform/windows/editor/text_input.rs) | 中文 IME 与文本编辑 |
-| [apps/windows/src/platform/windows/graphics/annotation.rs](../../apps/windows/src/platform/windows/graphics/annotation.rs) | 标注绘制 |
-| [apps/windows/src/platform/windows/output/composition.rs](../../apps/windows/src/platform/windows/output/composition.rs) | 最终成图合成 |
+| [apps/windows/src/ui/parameter_control.rs](../../apps/windows/src/ui/parameter_control.rs) | 滑杆与数值输入 |
+| [apps/windows/src/editor/text_input.rs](../../apps/windows/src/editor/text_input.rs) | 中文 IME 与文本编辑 |
+| [apps/windows/src/graphics/annotation.rs](../../apps/windows/src/graphics/annotation.rs) | 标注绘制 |
+| [apps/windows/src/output/composition.rs](../../apps/windows/src/output/composition.rs) | 最终成图合成 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

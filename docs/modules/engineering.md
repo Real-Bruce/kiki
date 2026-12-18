@@ -23,8 +23,8 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 | [rust-toolchain.toml](../../rust-toolchain.toml) | 已验证工具链 |
 | [apps/windows/build.rs](../../apps/windows/build.rs) | Windows 构建元数据与资源编译 |
 | [VERSION](../../VERSION) | Windows 版本 |
-| [apps/windows/src/platform/windows/diagnostics/mod.rs](../../apps/windows/src/platform/windows/diagnostics/mod.rs) | 显式诊断入口 |
-| [apps/windows/src/platform/windows/diagnostics/performance.rs](../../apps/windows/src/platform/windows/diagnostics/performance.rs) | 性能采样 |
+| [apps/windows/src/diagnostics/mod.rs](../../apps/windows/src/diagnostics/mod.rs) | 显式诊断入口 |
+| [apps/windows/src/diagnostics/performance.rs](../../apps/windows/src/diagnostics/performance.rs) | 性能采样 |
 | [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | ZIP 与校验值 |
 | [scripts/Measure-Performance.ps1](../../scripts/Measure-Performance.ps1) | 性能测量 |
 | [scripts/Measure-Startup.ps1](../../scripts/Measure-Startup.ps1) | 启动时延 |
@@ -39,6 +39,8 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 [COMMON 用例](../ACCEPTANCE_PLAN.md#common)
 
 - [DOCS_REFRESH.md](../validation/engineering/DOCS_REFRESH.md)
+- [Windows 源码目录整理](../validation/engineering/windows-layout-2026-12-18.md)
+- [双平台应用工程目录迁移](../validation/engineering/apps-layout.md)
 - [FEATURE_BASELINE.md](../validation/engineering/FEATURE_BASELINE.md)
 - [ICONS.md](../validation/engineering/ICONS.md)
 - [P1.md](../validation/engineering/P1.md)

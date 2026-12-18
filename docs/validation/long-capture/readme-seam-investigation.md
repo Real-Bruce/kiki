@@ -28,6 +28,6 @@
 
 1. [拼接器](../../../crates/kiki-core/src/long_image.rs)的 `Stitcher::accept` 先检查整帧相同，再搜索重叠至少 `max(12, 视口高 / 4)` 行的下滚位移。多个逐像素候选直接返回 `Unmatched`。唯一候选在追加前，还要求重叠内至少有四种不同的行指纹。失败不更新 `viewed`。建议先让测试或 diagnostics 区分多个候选、唯一候选细节不足，以及搜索范围内无可信候选，记录候选偏移和重叠行数。
 2. 把上述 16 px 序列作为回归起点，检查能否利用唯一可定位的边界及前序已确认帧验证位移。测试还应包含真正全同的视口、重复图案、回滚和从空白区重新出现的文字。对可以确定的位移按原图逐像素核对，对无法确定的区段保留最后可信结果。滚轮刻度本身不能给出 IDE 内文档的实际像素位移。
-3. [采集循环](../../../apps/windows/src/platform/windows/editor/long_capture.rs)在一轮滚动收尾时，仅在最后一次读到的帧为 `Unmatched` 时显示此提示。它保留采集流，等下一次滚轮信号继续。分别在 IDE 中用长短两种选区滚过“通用”图片底部至“快捷键”标题，比较逐格慢滚与连续滚动。用有界的数值诊断记录滚轮时间、WGC 帧时间、匹配耗时、上次可信位置和拒绝分支。若编号内容仍有充分重叠却匹配失败，查缩放或平滑滚动时的重绘；若缺少中间帧，再查[两帧捕获池与读回](../../../apps/windows/src/platform/windows/capture/mod.rs)及滚动收尾时机。
+3. [采集循环](../../../apps/windows/src/editor/long_capture.rs)在一轮滚动收尾时，仅在最后一次读到的帧为 `Unmatched` 时显示此提示。它保留采集流，等下一次滚轮信号继续。分别在 IDE 中用长短两种选区滚过“通用”图片底部至“快捷键”标题，比较逐格慢滚与连续滚动。用有界的数值诊断记录滚轮时间、WGC 帧时间、匹配耗时、上次可信位置和拒绝分支。若编号内容仍有充分重叠却匹配失败，查缩放或平滑滚动时的重绘；若缺少中间帧，再查[两帧捕获池与读回](../../../apps/windows/src/capture/mod.rs)及滚动收尾时机。
 
 默认 Debug 环境下，`cargo test --workspace --locked core::long_image::tests -- --test-threads=1` 的 5 项与 `cargo test --workspace --locked continuous_scroll_can_append_frames_even_without_a_stable_pair -- --test-threads=1` 的 1 项均通过。本次离线重放证明已有拒绝路径足以造成相同现象；附件没有对应的连续 WGC 原帧，用户现场首次拒绝的位置和原因仍待核实。[v1.0.3 Daily 漏段](long-capture-v1.0.3.md)保留为独立的待验案例。

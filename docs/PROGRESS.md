@@ -45,6 +45,8 @@ macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 
 
 ## Windows 当前状态与下一步
 
+2026-12-18 在 `macos` 分支进一步简化 [Windows 源码目录](../apps/windows/src)。九个功能目录直接位于 `src` 下，长截图与遮罩源码并排放在 `editor`。保留 Windows 版本 v2.0.10、构建命令与打包入口。默认和全特性检查、严格 Clippy、测试清单比对通过，原生链接、运行与 ZIP 待 Windows 环境复验。提交主题为 `refactor(windows): flatten feature modules under src`。[目录与验证记录](validation/engineering/windows-layout-2026-12-18.md)
+
 F01–F12 已实现并按下表记录放行；已实现能力不因环境待验而重新搭建。v1.0.11 完成贴图菜单和悬停工具条优化，已在单屏 125% 下验证浅深界面、缩放及保存，并完成正式 ZIP 的解压启动与框选贴图。详见 [贴图界面验证](validation/pinned/pinned-ui-v1.0.11.md)。
 
 1. v2.0.9 圆角锯齿经用户反馈已基本解决。v2.0.10 调整默认 JPEG 的圆角行为，默认与全特性串行测试各 96 项通过、7 项跳过，用户确认真机通过。[默认 JPEG 验证记录](validation/settings/jpeg-corner-v2.0.10.md)

@@ -55,9 +55,9 @@ crates/kiki-macos/           macOS 系统适配和 C 接口，staticlib
 | [annotation](../crates/kiki-core/src/annotation.rs)、[session](../crates/kiki-core/src/session.rs) | 保留同工具直接编辑、对象层级、历史和会话代次。现有 SessionGate 仅覆盖空闲、捕获、编辑。为 Mac 增加权限、长图、输出及取消的调度状态 |
 | [image](../crates/kiki-core/src/image.rs)、[pinned](../crates/kiki-core/src/pinned.rs)、[long_image](../crates/kiki-core/src/long_image.rs) | 复用原图采样、马赛克、圆角、缩放几何、拼接和长图视口。Mac 提供像素所有权、触控板输入与原生输出 |
 | [config](../crates/kiki-core/src/config.rs) | 共享截图参数、范围、默认值与恢复逻辑。已有 Hotkey 只含 Ctrl、Alt、Shift，单独定义 Mac 键码、Command 和显示名称。Mac 配置版本独立，不覆盖 Windows 配置 |
-| [Windows 编辑器](../apps/windows/src/platform/windows/editor/mod.rs)、[合成](../apps/windows/src/platform/windows/output/composition.rs)、[绘图](../apps/windows/src/platform/windows/graphics/annotation.rs) | 作为行为和测试参考。命中路由、文字草稿、图形绘制与输出编排有相当部分仍在平台目录，需逐项提取纯逻辑或用 Apple API 适配 |
+| [Windows 编辑器](../apps/windows/src/editor/mod.rs)、[合成](../apps/windows/src/output/composition.rs)、[绘图](../apps/windows/src/graphics/annotation.rs) | 作为行为和测试参考。命中路由、文字草稿、图形绘制与输出编排有相当部分仍在平台目录，需逐项提取纯逻辑或用 Apple API 适配 |
 
-拆分前先建立 Windows 回归基线。特别检查 [rounded_frame](../apps/windows/src/platform/windows/editor/rounded_frame.rs) 对 `pub(crate) arc_pixel_area` 的调用，以及 `can_redo`、`Stitcher::new`、测试夹具的条件编译。把必要的生产接口明确公开，测试支持用开发依赖特性转发。依赖包不会自动继承调用方的 `cfg(test)`。
+拆分前先建立 Windows 回归基线。特别检查 [rounded_frame](../apps/windows/src/editor/rounded_frame.rs) 对 `pub(crate) arc_pixel_area` 的调用，以及 `can_redo`、`Stitcher::new`、测试夹具的条件编译。把必要的生产接口明确公开，测试支持用开发依赖特性转发。依赖包不会自动继承调用方的 `cfg(test)`。
 
 ## 2. Swift 与 Rust 的调用约定
 

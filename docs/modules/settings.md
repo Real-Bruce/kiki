@@ -19,15 +19,15 @@
 | 源码 | 职责 |
 | --- | --- |
 | [crates/kiki-core/src/config.rs](../../crates/kiki-core/src/config.rs) | 配置、默认值与迁移 |
-| [apps/windows/src/platform/windows/settings/mod.rs](../../apps/windows/src/platform/windows/settings/mod.rs) | 设置交互 |
-| [apps/windows/src/platform/windows/settings/layout.rs](../../apps/windows/src/platform/windows/settings/layout.rs) | 布局与滚动 |
-| [apps/windows/src/platform/windows/settings/render.rs](../../apps/windows/src/platform/windows/settings/render.rs) | 整帧绘制与主题 |
-| [apps/windows/src/platform/windows/settings/config_store.rs](../../apps/windows/src/platform/windows/settings/config_store.rs) | 配置读写 |
-| [apps/windows/src/platform/windows/settings/preferences.rs](../../apps/windows/src/platform/windows/settings/preferences.rs) | 偏好同步 |
-| [apps/windows/src/platform/windows/app/hotkey.rs](../../apps/windows/src/platform/windows/app/hotkey.rs) | 系统热键注册 |
-| [apps/windows/src/platform/windows/app/startup.rs](../../apps/windows/src/platform/windows/app/startup.rs) | 开机启动 |
-| [apps/windows/src/platform/windows/app/mod.rs](../../apps/windows/src/platform/windows/app/mod.rs) | 运行入口与托盘协调 |
-| [apps/windows/src/platform/windows/app/runtime.rs](../../apps/windows/src/platform/windows/app/runtime.rs) | COM 与图形运行环境 |
+| [apps/windows/src/settings/mod.rs](../../apps/windows/src/settings/mod.rs) | 设置交互 |
+| [apps/windows/src/settings/layout.rs](../../apps/windows/src/settings/layout.rs) | 布局与滚动 |
+| [apps/windows/src/settings/render.rs](../../apps/windows/src/settings/render.rs) | 整帧绘制与主题 |
+| [apps/windows/src/settings/config_store.rs](../../apps/windows/src/settings/config_store.rs) | 配置读写 |
+| [apps/windows/src/settings/preferences.rs](../../apps/windows/src/settings/preferences.rs) | 偏好同步 |
+| [apps/windows/src/app/hotkey.rs](../../apps/windows/src/app/hotkey.rs) | 系统热键注册 |
+| [apps/windows/src/app/startup.rs](../../apps/windows/src/app/startup.rs) | 开机启动 |
+| [apps/windows/src/app/mod.rs](../../apps/windows/src/app/mod.rs) | 运行入口与托盘协调 |
+| [apps/windows/src/app/runtime.rs](../../apps/windows/src/app/runtime.rs) | COM 与图形运行环境 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

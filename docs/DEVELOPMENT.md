@@ -29,8 +29,7 @@ cargo build --release --locked
 
 | 路径 | 职责 |
 | --- | --- |
-| apps/windows | Windows 应用包、构建脚本与 Rust 入口 |
-| apps/windows/src/platform/windows | 捕获、窗口、绘制、输入、输出、设置与资源管理 |
+| [apps/windows](../apps/windows) | Windows 应用包与资源编译脚本，功能模块直接放在 [src](../apps/windows/src) 下 |
 | apps/macos | Xcode 工程、SwiftUI 界面、无宿主测试与应用资源，版本见 [Info.plist](../apps/macos/Settings/Info.plist) |
 | crates/kiki-core/src | 平台无关的坐标、图像、选区、标注、配置及会话模型 |
 | crates/kiki-macos | macOS 系统交互和供 Swift 调用的 Rust 静态库与头文件 |
@@ -42,7 +41,7 @@ cargo build --release --locked
 
 ### Windows 源码目录
 
-`apps/windows/src/platform/windows/mod.rs` 只声明功能模块并导出 `run`、`show_error`。各功能以 `mod.rs` 为入口，测试随被测模块放置；跨功能引用使用明确的模块路径，可见性限制在 Windows 平台内部。
+[main.rs](../apps/windows/src/main.rs) 声明下列模块，调用 `app::run()` 启动应用，启动失败时调用 `app::show_error()`。每个目录以 `mod.rs` 为入口，子模块文件和测试与入口同级。跨模块引用从包内根路径开始，例如 `crate::ui::palette`。
 
 | 子目录 | 职责 |
 | --- | --- |
@@ -56,7 +55,7 @@ cargo build --release --locked
 | ui | 共用菜单、参数控件、文本查看器、主题色与图标 |
 | diagnostics | 仅诊断特性启用的探针与性能采样 |
 
-共享设备由编辑画布、设置和贴图共同使用，因此放在 `graphics/device.rs`。重构验证与范围见 [目录整理记录](validation/engineering/windows-modules-2026-11-17.md)。
+编辑画布、设置和贴图共用 [graphics/device.rs](../apps/windows/src/graphics/device.rs)。长截图的采集与遮罩分别位于 [editor/long_capture.rs](../apps/windows/src/editor/long_capture.rs) 和 [editor/long_capture_mask.rs](../apps/windows/src/editor/long_capture_mask.rs)。[目录整理验证](validation/engineering/windows-layout-2026-12-18.md)
 
 ## 普通启动参数
 

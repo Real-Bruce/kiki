@@ -20,10 +20,11 @@
 | 源码 | 职责 |
 | --- | --- |
 | [crates/kiki-core/src/long_image.rs](../../crates/kiki-core/src/long_image.rs) | 重叠匹配、追加与容量限制 |
-| [apps/windows/src/platform/windows/editor/long_capture.rs](../../apps/windows/src/platform/windows/editor/long_capture.rs) | 采集、预览与静态编辑 |
-| [apps/windows/src/platform/windows/capture/mod.rs](../../apps/windows/src/platform/windows/capture/mod.rs) | 捕获资源 |
-| [apps/windows/src/platform/windows/capture/tests.rs](../../apps/windows/src/platform/windows/capture/tests.rs) | 原生滚动捕获回归 |
-| [apps/windows/src/platform/windows/output/composition.rs](../../apps/windows/src/platform/windows/output/composition.rs) | 完整长图合成 |
+| [apps/windows/src/editor/long_capture.rs](../../apps/windows/src/editor/long_capture.rs) | 采集、预览与静态编辑 |
+| [apps/windows/src/editor/long_capture_mask.rs](../../apps/windows/src/editor/long_capture_mask.rs) | 采集遮罩与预览窗口裁剪 |
+| [apps/windows/src/capture/mod.rs](../../apps/windows/src/capture/mod.rs) | 捕获资源 |
+| [apps/windows/src/capture/tests.rs](../../apps/windows/src/capture/tests.rs) | 原生滚动捕获回归 |
+| [apps/windows/src/output/composition.rs](../../apps/windows/src/output/composition.rs) | 完整长图合成 |
 
 共用构建、原生诊断和资源约束见 [开发说明](../DEVELOPMENT.md)。
 

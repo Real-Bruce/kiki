@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 设置页布局 | [B 版当前主题 PNG](b-current-theme.png) | 侧栏、页面层级、三组圆角面板、控件对齐与留白 |
 | 全套截图图标 | [最终 A 版 PNG](capture-icon-a-pixels-chevrons.png) / [SVG](capture-icon-a-pixels-chevrons.svg) | 使用 SVG 中全部 `a-*` 定义，包括更多图标；两枚修订直接采用最终路径 |
-| 精确颜色 | [palette.rs](../../../apps/windows/src/platform/windows/ui/palette.rs) | 沿用应用主题色，不从效果图取样近似颜色 |
+| 精确颜色 | [palette.rs](../../../apps/windows/src/ui/palette.rs) | 沿用应用主题色，不从效果图取样近似颜色 |
 | 功能与交互 | [视觉规范](../../DESIGN_SPEC.md)、[功能方案](../../FEATURE_PLAN.md) | 图中的示例值、缺省工具和模拟文档不覆盖已实现行为 |
 | 验收 | [验收计划](../../ACCEPTANCE_PLAN.md)及本文件第 7 节 | 设计批准与应用验收分别记录 |
 

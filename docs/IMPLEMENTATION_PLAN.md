@@ -43,7 +43,7 @@
 | core/session | 截图会话状态、取消语义、对象选择与交互 |
 | core/annotation | 形状、文本、笔画、样式、命中检测 |
 | core/history | 撤销重做命令；与截图历史库无关 |
-| platform/windows | Win32 窗口、消息循环、热键、托盘、屏幕、剪贴板、输入 |
+| apps/windows/src | Win32 窗口、消息循环、热键、托盘、屏幕、剪贴板、输入 |
 | capture | 捕获后端、帧所有权、错误与取消 |
 | render | Direct2D/DirectWrite、主题资源、预览与成图语义 |
 | ui | 遮罩、工具条、设置、菜单、贴图 |
