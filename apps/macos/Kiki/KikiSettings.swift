@@ -129,16 +129,8 @@ struct KikiSettings: View {
         Group {
             Section("截图快捷键") {
                 LabeledContent("当前快捷键", value: state.shortcut.displayName)
-                HStack {
-                    ShortcutRecorder(onRecord: onShortcut)
-                    Menu("选择 ⌃F1–F12") {
-                        ForEach(CaptureShortcut.controlFunctionKeys, id: \.keyCode) { shortcut in
-                            Button(shortcut.displayName) { onShortcut(shortcut) }
-                        }
-                    }
-                    .fixedSize()
-                }
-                Text("按住 Control、Option 或 Command，再按一个键。按 Esc 取消录入。")
+                ShortcutRecorder(onRecord: onShortcut)
+                Text("可单独按 F1–F12，或按住 Control、Option 或 Command 再按一个键。按 Esc 取消录入。")
                     .foregroundStyle(.secondary)
                 if let error = state.shortcutError {
                     Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.orange)

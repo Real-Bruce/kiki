@@ -95,10 +95,13 @@ struct CaptureTests {
         #expect(throws: EngineFailure.stale) { try state.takeDesktop(for: 42) }
     }
 
-    @Test func functionKeysUseTheirNamesForRecordedAndChosenShortcuts() {
+    @Test func functionKeysRecordAloneOrWithModifiers() {
         let codes: [UInt16] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
         let recorded = codes.map { CaptureShortcut.recorded(code: $0, flags: [.control, .function]) }
-        #expect(recorded == CaptureShortcut.controlFunctionKeys)
+        let single = codes.map { CaptureShortcut.recorded(code: $0, flags: [.function]) }
+        #expect(single.allSatisfy { $0.modifiers == 0 && $0.isFunctionKey })
+        #expect(single.map(\.displayName) == (1...12).map { "F\($0)" })
+        #expect(CaptureShortcut.recorded(code: 122, flags: []) == single[0])
         #expect(recorded.map(\.displayName) == (1...12).map { "⌃F\($0)" })
         #expect(CaptureShortcut.recorded(code: 122, flags: [.command, .function]).displayName == "⌘F1")
         #expect(CaptureShortcut.recorded(code: 100, flags: [.option, .shift]).displayName == "⌥⇧F8")
