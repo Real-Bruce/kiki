@@ -4,16 +4,16 @@ param([string]$Tag)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -Raw).Trim()
-$releaseTag = "v$version"
+$version = (Get-Content -LiteralPath (Join-Path $repo 'apps/windows/VERSION') -Raw).Trim()
+$releaseTag = "windows-v$version"
 if ($PSBoundParameters.ContainsKey('Tag') -and $Tag -cne $releaseTag) {
-    throw "标签 $Tag 与 VERSION 对应的 $releaseTag 不一致。"
+    throw "标签 $Tag 与 apps/windows/VERSION 对应的 $releaseTag 不一致。"
 }
 
 $target = 'x86_64-pc-windows-msvc'
 $targetDir = Join-Path $repo 'target'
 $dist = Join-Path $repo 'dist'
-$installerName = "kiki-$releaseTag-windows-x64-setup.exe"
+$installerName = "kiki-v$version-windows-x64-setup.exe"
 $compiler = Get-Command makensis.exe -CommandType Application -ErrorAction SilentlyContinue
 if (!$compiler) {
     foreach ($base in ${env:ProgramFiles(x86)}, $env:ProgramFiles) {
@@ -73,7 +73,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $targetDir "$target/release/kiki.exe") -Destination $payload
         $exeVersion = (Get-Item -LiteralPath (Join-Path $payload 'kiki.exe')).VersionInfo.ProductVersion
         if ($exeVersion -cne $version) {
-            throw "打包的 EXE 版本 $exeVersion 与 VERSION 中的 $version 不一致。"
+            throw "打包的 EXE 版本 $exeVersion 与 apps/windows/VERSION 中的 $version 不一致。"
         }
         Copy-Item -LiteralPath 'docs/QUICK_START.txt' -Destination (Join-Path $payload 'README.txt')
         $licenseText = ($licenseSections -join "`n`n") -replace '\r?\n', "`r`n"
@@ -85,7 +85,7 @@ try {
             throw 'NSIS 安装包构建失败。'
         }
         if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -cne $version) {
-            throw '安装程序版本与 VERSION 不一致。'
+            throw '安装程序版本与 apps/windows/VERSION 不一致。'
         }
         $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText("$installer.sha256", "$hash  $installerName`n")

@@ -2,17 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if (( $# > 1 )); then
-    echo '用法：scripts/release-version.sh [--macos | vX.Y.Z]' >&2
+if (( $# > 2 )) || [[ "${1:-}" != --windows && "${1:-}" != --macos ]]; then
+    echo '用法：scripts/release-version.sh --windows|--macos [平台-vX.Y.Z]' >&2
     exit 2
 fi
 
-version_file=VERSION
-if [[ "${1:-}" == --macos ]]; then
-    version_file=apps/macos/VERSION
-    shift
-fi
-
+platform="${1#--}"
+version_file="apps/$platform/VERSION"
 version="$(<"$version_file")"
 version="${version%$'\r'}"
 part='(0|[1-9][0-9]{0,4})'
@@ -22,13 +18,13 @@ if [[ ! "$version" =~ ^$part\.$part\.$part$ ]] ||
     exit 1
 fi
 
-# 双平台发布标签沿用 Windows 版本，macOS 独立读取自己的版本。
-if (( $# )); then
-    if [[ "$1" != "v$version" ]]; then
-        echo "标签 $1 与 VERSION 对应的 v$version 不一致。" >&2
+if (( $# == 2 )); then
+    tag="$platform-v$version"
+    if [[ "$2" != "$tag" ]]; then
+        echo "标签 $2 与 $version_file 对应的 $tag 不一致。" >&2
         exit 1
     fi
-    commit="$(git rev-parse --verify "refs/tags/$1^{commit}")"
+    commit="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
     if [[ "$commit" != "$(git rev-parse HEAD)" ]] ||
         ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
         echo '标签必须指向本次检出的提交，且该提交已进入 origin/main。' >&2

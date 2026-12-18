@@ -4,7 +4,7 @@ A lightweight, native screenshot and annotation tool for **Windows 11 x64** and 
 
 **English** · [简体中文](README.zh-CN.md)
 
-[Download](https://github.com/Real-Bruce/kiki/releases) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Changelog](docs/CHANGELOG.md)
+[Download for Windows](#windows) · [Download for macOS](#macos) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Changelog](docs/CHANGELOG.md)
 
 ![kiki capture toolbar, with all tools enabled](docs/screenshots/upgrade-v2/toolbar-light.png)
 
@@ -21,10 +21,19 @@ The application interface is currently in **Simplified Chinese**. Rectangle, arr
 
 ## Get started
 
-Choose your installer from [Releases](https://github.com/Real-Bruce/kiki/releases).
+Windows and macOS releases are independent. If your platform's list is empty, use the installer from [v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10), the last joint release.
 
-- **Windows 11 x64** — Run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki from the Start menu. Exit kiki from the tray before upgrading.
-- **macOS 14+ on Apple Silicon** — Open `kiki-vX.Y.Z-macos-arm64.dmg`, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. Check the release notes for signing details. macOS may block releases without Apple notarization. Scrolling capture is still in development on Mac.
+### Windows
+
+[Windows releases](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) · [Joint release · Windows 2.0.10 (.exe)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe)
+
+On **Windows 11 x64**, run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki from the Start menu. Exit kiki from the tray before upgrading.
+
+### macOS
+
+[macOS releases](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v) · [Joint release · macOS 0.16.0 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v0.16.0-macos-arm64.dmg)
+
+On **macOS 14+ with Apple Silicon**, open `kiki-vX.Y.Z-macos-arm64.dmg`, drag kiki to Applications and eject the disk image. Press **Control+1** to capture. Check the release notes for signing details. macOS may block releases without Apple notarization. Scrolling capture is still in development on Mac.
 
 ### Windows shortcuts
 
@@ -87,7 +96,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Both installers and their SHA-256 checksums go to `dist/`. Windows reads [VERSION](VERSION) and macOS reads [apps/macos/VERSION](apps/macos/VERSION).
+The executable is written to `target/x86_64-pc-windows-msvc/release/kiki.exe`. Both installers and their SHA-256 checksums go to `dist/`. Windows reads [apps/windows/VERSION](apps/windows/VERSION) and macOS reads [apps/macos/VERSION](apps/macos/VERSION).
 
 Design, implementation, and validation guides are organized [by module](docs/modules/README.md). See [development and diagnostics](docs/DEVELOPMENT.md), [packaging and releases](docs/RELEASING.md), and [AGENTS.md](AGENTS.md) before contributing. Engineering documents are maintained in Simplified Chinese. When reporting a bug, include your Windows version, display resolution and scaling, reproduction steps, and expected behavior.
 

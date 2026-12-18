@@ -4,7 +4,7 @@
 
 [English](README.md) · **简体中文**
 
-[下载](https://github.com/Real-Bruce/kiki/releases) · [界面截图](#界面截图) · [文档索引](docs/README.md) · [版本变更](docs/CHANGELOG.md)
+[下载 Windows 版](#windows) · [下载 macOS 版](#macos) · [界面截图](#界面截图) · [文档索引](docs/README.md) · [版本变更](docs/CHANGELOG.md)
 
 ![kiki 全工具截图工具条](docs/screenshots/upgrade-v2/toolbar-light.png)
 
@@ -21,10 +21,19 @@
 
 ## 下载与使用
 
-从 [Releases](https://github.com/Real-Bruce/kiki/releases) 选择对应平台的安装包。
+Windows 和 macOS 独立发布。如果对应平台的版本列表为空，请下载最后一次联合发布 [v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 的安装包。
 
-- **Windows 11 x64**　运行 `kiki-vX.Y.Z-windows-x64-setup.exe`，安装后从开始菜单打开。升级前请先从托盘退出旧版。
-- **macOS 14 及以上，Apple Silicon**　打开 `kiki-vX.Y.Z-macos-arm64.dmg`，将 kiki 拖入「应用程序」，推出映像后启动。按 **Control + 1** 截图。请留意发布说明中的签名提示，未经 Apple 公证的版本可能被系统拦截。Mac 版长截图仍在开发中。
+### Windows
+
+[Windows 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) · [联合版 Windows 2.0.10（EXE）](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v2.0.10-windows-x64-setup.exe)
+
+在 **Windows 11 x64** 上运行 `kiki-vX.Y.Z-windows-x64-setup.exe`，安装后从开始菜单打开。升级前请先从托盘退出旧版。
+
+### macOS
+
+[macOS 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v) · [联合版 macOS 0.16.0（DMG）](https://github.com/Real-Bruce/kiki/releases/download/v2.0.10/kiki-v0.16.0-macos-arm64.dmg)
+
+在 **macOS 14 及以上的 Apple Silicon 设备**上打开 `kiki-vX.Y.Z-macos-arm64.dmg`，将 kiki 拖入「应用程序」，推出映像后启动。按 **Control + 1** 截图。请留意发布说明中的签名提示，未经 Apple 公证的版本可能被系统拦截。Mac 版长截图仍在开发中。
 
 ### Windows 快捷键
 
@@ -87,7 +96,7 @@ cargo build --release --locked
 ./scripts/Package-Windows.ps1
 ```
 
-程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，两端安装包与 SHA-256 校验文件在 `dist/`。Windows 版本来自根目录 [VERSION](VERSION)，macOS 版本来自 [apps/macos/VERSION](apps/macos/VERSION)。
+程序输出到 `target/x86_64-pc-windows-msvc/release/kiki.exe`，两端安装包与 SHA-256 校验文件在 `dist/`。Windows 版本来自 [apps/windows/VERSION](apps/windows/VERSION)，macOS 版本来自 [apps/macos/VERSION](apps/macos/VERSION)。
 
 设计、开发与验证资料按[功能模块](docs/modules/README.md)组织。修改前阅读[开发与诊断](docs/DEVELOPMENT.md)、[打包与发布](docs/RELEASING.md)和 [AGENTS.md](AGENTS.md)。工程文档使用简体中文。报告问题时请提供 Windows 版本、屏幕分辨率与缩放、复现步骤及预期结果。
 

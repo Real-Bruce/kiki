@@ -1,0 +1,66 @@
+name: 发布 macOS 磁盘映像
+
+on:
+  push:
+    tags:
+      - 'macos-v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    runs-on: macos-26
+    outputs:
+      notarized: ${{ steps.dmg.outputs.notarized }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对 macOS 标签、版本和 main 提交历史
+        id: check
+        run: |
+          version="$(scripts/release-version.sh --macos "$GITHUB_REF_NAME")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: 构建 Apple Silicon 应用
+        run: scripts/macos/build-app.sh release --for-dmg
+      - name: 签名、封装并校验 DMG
+        id: dmg
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: scripts/macos/package-dmg.sh release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-macos
+          path: |
+            dist/kiki-v${{ steps.check.outputs.version }}-macos-arm64.dmg
+            dist/kiki-v${{ steps.check.outputs.version }}-macos-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-macos
+          path: dist
+      - name: 校验并发布 macOS 磁盘映像
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTARIZED: ${{ needs.build.outputs.notarized }}
+        run: scripts/publish-release.sh --macos

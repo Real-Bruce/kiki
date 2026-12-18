@@ -1,6 +1,6 @@
 # 分平台版本验证
 
-2026-12-18，`macos` 分支，基线 `fac16d6`。Windows 沿用根 [VERSION](../../../VERSION) 的 2.0.10。Mac 版 [apps/macos/VERSION](../../../apps/macos/VERSION) 使用 [M4.4](../macos/m4-4-ea294f0-23-dev.md) 已通过复测的 0.16.0。内部构建号继续按 Git 历史计数。上轮 2.0.10 (229) 的[验证记录](installers-2026-12-18.md)保留作历史追溯。
+2026-12-18，`macos` 分支，基线 `fac16d6`。Windows 沿用根 [VERSION](https://github.com/Real-Bruce/kiki/blob/d15a235cf6fc6e2c3289357af5a53a78cf01c34e/VERSION) 的 2.0.10。Mac 版 [apps/macos/VERSION](../../../apps/macos/VERSION) 使用 [M4.4](../macos/m4-4-ea294f0-23-dev.md) 已通过复测的 0.16.0。内部构建号继续按 Git 历史计数。上轮 2.0.10 (229) 的[验证记录](installers-2026-12-18.md)保留作历史追溯。
 
 ## 自动检查
 

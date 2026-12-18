@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$IsWindows) {
     throw '安装测试仅在 GitHub 托管的 Windows 运行器上执行。'
 }
-$version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+$version = (Get-Content -LiteralPath 'apps/windows/VERSION' -Raw).Trim()
 $installer = "dist/kiki-v$version-windows-x64-setup.exe"
 $directory = Join-Path $env:LOCALAPPDATA 'Programs/kiki'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'kiki.lnk'

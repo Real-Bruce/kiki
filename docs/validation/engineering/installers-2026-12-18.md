@@ -1,10 +1,10 @@
 # 双平台安装包与发布工作流验证
 
-2026-12-18，`macos` 分支，基线 `4996580`，实现提交主题为 `ci(release): build Windows and macOS installers from one version tag`。沿用 [VERSION](../../../VERSION) 的 2.0.10 做本地验证。没有更改版本、创建项目标签或发布 Release。[打包说明](../../RELEASING.md)
+2026-12-18，`macos` 分支，基线 `4996580`，实现提交主题为 `ci(release): build Windows and macOS installers from one version tag`。沿用 [VERSION](https://github.com/Real-Bruce/kiki/blob/69113f6cb4517bfbbdda0cfaed93f937e15a019e/VERSION) 的 2.0.10 做本地验证。没有更改版本、创建项目标签或发布 Release。[打包说明](../../RELEASING.md)
 
 ## 标签检查与发布
 
-- Apple Silicon、macOS 27.3。actionlint 1.7.12 检查 [release.yml](../../../.github/workflows/release.yml) 通过。Bash 语法与 Info.plist 校验通过。
+- Apple Silicon、macOS 27.3。actionlint 1.7.12 检查 [release.yml](https://github.com/Real-Bruce/kiki/blob/69113f6cb4517bfbbdda0cfaed93f937e15a019e/.github/workflows/release.yml) 通过。Bash 语法与 Info.plist 校验通过。
 - 在隔离 Git 仓库中运行工作流的准备和发布命令，用替身记录 `gh` 参数。带说明的标签在 main 顶端及 main 继续前进后均通过。未合入 main、检出提交与标签不符、标签与文件版本不符均被拒绝。验证了 CRLF、65535 上界、超界、前导零、缺项、多行和预发布后缀。
 - 使用本地 DMG、测试安装程序及各自校验文件，核对仅向一次 `gh release create` 传递四个附件，保留标签说明。分别模拟有无公证的发布正文，未公证时显示风险提示。安装程序被改动或缺失时校验失败，未调用发布命令。未在 GitHub 触发线上工作流。
 

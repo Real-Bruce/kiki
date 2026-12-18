@@ -46,7 +46,7 @@
 - 记录 `uname -m`、`sw_vers`、`xcode-select -p`、`xcodebuild -version`、`xcrun --sdk macosx --show-sdk-path`、`swiftc --version` 及 `command -v rustup cargo rustc`。找到 Rust 后复核 `rustc -Vv`、`cargo -V`、已装 target、rustfmt、Clippy。检查 [工具链文件](../rust-toolchain.toml)和 [Cargo 默认目标](../.cargo/config.toml)。先保持 Rust 1.88.0、edition 2024。
 - 规划时本机为 arm64、macOS 27.0.1、Swift 6.4、SDK 27.0。`xcodebuild -version` 返回 1，当前仅选中 Command Line Tools，PATH 未发现 Rust。接手时重新探测。已有完整 Xcode 时可用进程级 `DEVELOPER_DIR` 指向它，避免全局切换。区分未选中、未安装、缺平台组件和首次许可问题。
 - 缺完整 Xcode 时，可先做 Rust 侧、模块映射、`swiftc` 的非界面编译检查和可用的独立逻辑测试。缺 Rust 时可先完成 Swift 状态层、模拟引擎、项目和 C 接口约定。依实际权限补齐可用工具。需要用户本人登录或同意许可时说明具体阻塞。不要把单独 Swift 编译算成混合应用通过。
-- 记录 Windows 基线文件、测试项和功能开关。复核 `src/core` 现有测试名称，规划时静态计数为 49 个 `#[test]`，不等于已执行 49 项。保留已有 Windows 包、`VERSION`、打包脚本与 [发布工作流](../.github/workflows/release.yml)。
+- 记录 Windows 基线文件、测试项和功能开关。复核 `src/core` 现有测试名称，规划时静态计数为 49 个 `#[test]`，不等于已执行 49 项。保留已有 Windows 包、[版本文件](../apps/windows/VERSION)、打包脚本与 [Windows 发布工作流](../.github/workflows/release-windows.yml)。
 
 **M0.2　建立可独立构建的工程**
 
@@ -146,7 +146,7 @@
 
 1. **性能与生命周期**　模型自动跑 Release 合成、编码、拼接和生命周期测试。需要实际操作的时延、空闲与资源采样由模型准备可选诊断记录，用户操作界面，模型解析用户提供的结果。启动、首次和后续唤起分别至少 30 个有效样本，保留失败样本。另测 60 秒空闲和 100 轮操作回落。注明构建、硬件、显示器和采样边界，禁止把离线成绩代替交互时延。
 2. **包检查**　检查仅含 arm64、最低部署 14.0、版本、签名、依赖、资源和许可。开发构建保持可直接运行。按[分发方案](MACOS_PLAN.md#distribution)准备只读 DMG，镜像含 `kiki.app` 和「应用程序」快捷方式。验证镜像、包内容与哈希。本地临时签名包明确标为候选，继续可执行检查。
-3. **放行**　交付 U6、使用说明、自动报告、性能记录与已知限制。保留用户对实际安装、升级和首次启动的结论。未通过或没有环境的项目单列。实际公证上传、远端推送、发布和 Homebrew 提交均需另行授权。按 2026-12-18 用户要求，Mac 版按已完成的开发阶段维护 [apps/macos/VERSION](../apps/macos/VERSION)。Windows 版保留根 `VERSION`，以其对应的 `vX.Y.Z` 标签同时触发两端打包。Actions 缺少正式凭据时采用临时签名并在发布说明中标明风险，见[打包与发布](RELEASING.md)。
+3. **放行**　交付 U6、使用说明、自动报告、性能记录与已知限制。保留用户对实际安装、升级和首次启动的结论。未通过或没有环境的项目单列。实际公证上传、远端推送、发布和 Homebrew 提交均需另行授权。按 2026-12-18 用户要求，Mac 版按已完成的开发阶段维护 [apps/macos/VERSION](../apps/macos/VERSION)。用 `macos-vX.Y.Z` 标签独立触发 [Mac 版打包和发布](../.github/workflows/release-macos.yml)。Actions 缺少正式凭据时采用临时签名并在发布说明中标明风险，见[打包与发布](RELEASING.md)。
 
 <a id="checks"></a>
 

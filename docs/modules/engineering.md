@@ -22,13 +22,15 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 | [scripts/macos/verify.sh](../../scripts/macos/verify.sh) | macOS 测试、构建和签名验证 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | 已验证工具链 |
 | [apps/windows/build.rs](../../apps/windows/build.rs) | Windows 构建元数据与资源编译 |
-| [VERSION](../../VERSION) | Windows 版本与发布标签 |
+| [apps/windows/VERSION](../../apps/windows/VERSION) | Windows 应用和安装程序版本 |
 | [apps/macos/VERSION](../../apps/macos/VERSION) | macOS 应用和 DMG 版本 |
 | [apps/windows/src/diagnostics/mod.rs](../../apps/windows/src/diagnostics/mod.rs) | 显式诊断入口 |
 | [apps/windows/src/diagnostics/performance.rs](../../apps/windows/src/diagnostics/performance.rs) | 性能采样 |
 | [scripts/Package-Windows.ps1](../../scripts/Package-Windows.ps1) | Windows 安装程序与校验值 |
 | [scripts/macos/package-dmg.sh](../../scripts/macos/package-dmg.sh) | macOS 磁盘映像与校验值 |
-| [release.yml](../../.github/workflows/release.yml) | 校验 main 版本标签、并行打包和合并发布 |
+| [release-windows.yml](../../.github/workflows/release-windows.yml) | 按 `windows-vX.Y.Z` 打包、测试和发布 EXE |
+| [release-macos.yml](../../.github/workflows/release-macos.yml) | 按 `macos-vX.Y.Z` 签名、打包和发布 DMG |
+| [标签检查](../../scripts/release-version.sh) · [发布脚本](../../scripts/publish-release.sh) | 核对平台、版本、main 提交历史与安装包校验值，发布对应平台的 Release |
 | [scripts/Measure-Performance.ps1](../../scripts/Measure-Performance.ps1) | 性能测量 |
 | [scripts/Measure-Startup.ps1](../../scripts/Measure-Startup.ps1) | 启动时延 |
 | [scripts/Measure-Idle.ps1](../../scripts/Measure-Idle.ps1) | 闲置采样 |
@@ -42,6 +44,7 @@ Rust 2024 / Rust 1.88.0 / Windows MSVC x64。核心接收通用数据，Win32/CO
 [COMMON 用例](../ACCEPTANCE_PLAN.md#common)
 
 - [DOCS_REFRESH.md](../validation/engineering/DOCS_REFRESH.md)
+- [分平台标签与独立发布](../validation/engineering/independent-releases-2026-12-18.md)
 - [双平台安装包与发布工作流](../validation/engineering/installers-2026-12-18.md)
 - [Windows 源码目录整理](../validation/engineering/windows-layout-2026-12-18.md)
 - [双平台应用工程目录迁移](../validation/engineering/apps-layout.md)

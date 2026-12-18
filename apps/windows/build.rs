@@ -9,8 +9,8 @@ use std::{
 fn main() -> Result<(), Box<dyn Error>> {
     // Cargo runs this script in apps/windows. app.rc resolves its icon from the repo root.
     let root = Path::new("../..");
+    println!("cargo:rerun-if-changed=VERSION");
     for input in [
-        "VERSION",
         "resources/app.rc",
         "resources/app.manifest",
         "resources/icons/kiki.ico",
@@ -25,10 +25,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let version_file = fs::read_to_string(root.join("VERSION"))?;
+    let version_file = fs::read_to_string("VERSION")?;
     let version = version_file.trim();
-    let [major, minor, patch] = parse_version(version)
-        .ok_or("VERSION 必须是 X.Y.Z 格式，各段取值为 0 至 65535，且没有多余的前导零")?;
+    let [major, minor, patch] = parse_version(version).ok_or(
+        "apps/windows/VERSION 必须是 X.Y.Z 格式，各段取值为 0 至 65535，且没有多余的前导零",
+    )?;
     println!("cargo:rustc-env=KIKI_VERSION={version}");
     if env::var("CARGO_CFG_TARGET_OS")? != "windows" {
         return Ok(());

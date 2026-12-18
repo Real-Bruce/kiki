@@ -45,7 +45,7 @@ crates/kiki-macos/           macOS 系统适配和 C 接口，staticlib
 - [当前 Cargo 配置](../.cargo/config.toml)默认指定 MSVC，[main.rs](../apps/windows/src/main.rs)直接启动 Windows，[build.rs](../apps/windows/build.rs)已有目标系统判断。Mac 的 Debug 和 Release 均使用 `ARCHS=arm64`，Xcode 与 Rust 统一设置 `MACOSX_DEPLOYMENT_TARGET=14.0`。按 [Rust 的 macOS 目标说明](https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html)显式构建 `cargo build -p kiki-macos --target aarch64-apple-darwin --locked`。仅链接 arm64，不生成 Intel 或通用二进制。先沿用 Rust 1.88.0、2024 edition，验证依赖兼容性并提交锁文件。
 - Windows 通过 `crate::core` 别名引用 `kiki-core`。Windows 和 Apple 的平台依赖按目标隔离。Mac 验证入口显式测试核心和 Mac 包。
 - Rust 采用 [staticlib](https://doc.rust-lang.org/reference/linkage.html#r-link.staticlib) 链接到 App。通过小型 C 头文件和模块映射导入 Swift。候选依赖为 `objc2` 及按需启用的 [ScreenCaptureKit 绑定](https://docs.rs/objc2-screen-capture-kit/latest/objc2_screen_capture_kit/)等框架绑定，用于对象生命周期、协议和回调。先实测 SDK 覆盖、最低 Rust 版本、许可与 Release 增量，再固定版本。优先用系统框架处理颜色、文字和编码。
-- Mac 版独立使用 [apps/macos/VERSION](../apps/macos/VERSION)。Windows 使用根目录 [VERSION](../VERSION)，对应 `vX.Y.Z` 发布标签。[发布工作流](../.github/workflows/release.yml)并行构建 Windows 安装程序和 macOS DMG。Mac 的 [Info.plist](../apps/macos/Settings/Info.plist) 在构建时写入产品版本和独立的内部构建号。
+- Mac 版独立使用 [apps/macos/VERSION](../apps/macos/VERSION)。推送 `macos-vX.Y.Z` 触发 [macOS 工作流](../.github/workflows/release-macos.yml)。Windows 使用 [apps/windows/VERSION](../apps/windows/VERSION) 和独立的 `windows-vX.Y.Z` 标签。Mac 的 [Info.plist](../apps/macos/Settings/Info.plist) 在构建时写入产品版本和独立的内部构建号。
 
 ### 现有源码能复用什么
 

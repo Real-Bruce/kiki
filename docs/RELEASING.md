@@ -1,27 +1,23 @@
 # 打包与发布
 
-两个平台独立维护版本。每份文件只写一行 `X.Y.Z`，每段为 0 至 65535 的十进制整数，不补前导零。
+[v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 是最后一次联合发布，包含 Windows 2.0.10 和 macOS 0.16.0。后续每个平台单独维护版本、标签和 Release。每份版本文件只写一行 `X.Y.Z`，每段为 0 至 65535 的十进制整数，不补前导零。
 
-| 平台 | 版本文件 | 生效位置 |
-| --- | --- | --- |
-| Windows | 根目录 [VERSION](../VERSION) | 关于页、EXE 资源、应用清单、安装及卸载信息、安装包文件名、发布标签 |
-| macOS | [apps/macos/VERSION](../apps/macos/VERSION) | Xcode 和 swiftc 生成的 `CFBundleShortVersionString`、关于页、DMG 文件名 |
+| 平台 | 版本文件 | 新标签 | 安装包 |
+| --- | --- | --- | --- |
+| [Windows 11 x64](../.github/workflows/release-windows.yml) | [apps/windows/VERSION](../apps/windows/VERSION) | `windows-vX.Y.Z` | `kiki-vX.Y.Z-windows-x64-setup.exe` |
+| [macOS 14+ Apple Silicon](../.github/workflows/release-macos.yml) | [apps/macos/VERSION](../apps/macos/VERSION) | `macos-vX.Y.Z` | `kiki-vX.Y.Z-macos-arm64.dmg` |
 
-Windows 版本按[已有规则](FEATURE_PLAN.md)递增。macOS 版本随实际开发阶段更新，括号内的内部构建号仍由 `git rev-list --count HEAD` 生成，复现时需完整 Git 历史。
+Windows 按[已有规则](FEATURE_PLAN.md)递增版本，关于页、EXE 资源、应用清单、安装及卸载信息共用同一版本。macOS 随实际开发阶段更新，Xcode 和 swiftc 均将版本写入 `CFBundleShortVersionString`。括号内的内部构建号由 `git rev-list --count HEAD` 生成，复现时需完整 Git 历史。
 
 ## GitHub Actions
 
-[发布工作流](../.github/workflows/release.yml)在推送新建的 `vX.Y.Z` 标签时启动。普通分支推送、移动标签和删除标签均不出包。Git 标签没有所属分支，因此[发布检查](../scripts/release-version.sh)核对标签指向的提交与检出的源码一致、提交可从 `origin/main` 到达、标签等于该提交的 `v<Windows 版本>`，并单独检查 macOS 版本文件。即使 main 后续有新提交，仍打包标签指向的源码。检查失败会阻止两端构建。
+只有新建的平台标签会触发对应工作流。普通分支推送、旧格式 `vX.Y.Z`、移动标签和删除标签均不出包。[发布检查](../scripts/release-version.sh)核对标签前缀和该平台版本，确认标签指向检出的提交，且提交已进入 `origin/main`。即使 main 后续有新提交，仍打包标签指向的源码。整个流程只读取所选平台的版本文件。
 
-Windows x64 和 macOS arm64 任务并行运行。两端成功后，发布任务重新核对标签、两个版本和 SHA-256，沿用标签说明创建一个 GitHub Release。标题同时显示两端版本，例如 `Windows v2.0.10 · macOS v0.16.0`。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
+[发布脚本](../scripts/publish-release.sh)复核标签和版本，校验安装包名称及 SHA-256，以附注标签的说明创建 `kiki Windows vX.Y.Z` 或 `kiki macOS vX.Y.Z`。每个 Release 只上传本平台安装包及同名的 `.sha256` 文件。GitHub 自动附带的源码归档与应用安装包无关。只有发布任务有 `contents: write` 权限。仓库需要启用 Actions，并允许 `GITHUB_TOKEN` 创建 Release。
 
-| Release 附件 | 内容 |
-| --- | --- |
-| `kiki-v<Windows 版本>-windows-x64-setup.exe` | Windows 11 x64 当前用户安装程序 |
-| `kiki-v<macOS 版本>-macos-arm64.dmg` | macOS 14.0 起、Apple Silicon 只读磁盘映像 |
-| 两个同名的 `.sha256` 文件 | 对应最终安装包的 SHA-256 |
+中英文 README 按 [GitHub 的标签筛选规则](https://docs.github.com/en/repositories/releasing-projects-on-github/searching-a-repositorys-releases)分别链接 [Windows 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Awindows-v) 和 [macOS 版本列表](https://github.com/Real-Bruce/kiki/releases?q=tag%3Amacos-v)。首次独立发布前可用联合版直链下载。Windows 不再生成便携 ZIP。
 
-Windows 不再生成便携 ZIP。GitHub 自动附带的源码归档与应用安装包无关。
+本地运行 [`scripts/tests/release.sh`](../scripts/tests/release.sh) 可检查平台隔离、标签与附件校验、发布说明和公证提示。需要 Bash、已配置提交身份的 Git 和 `sha256sum`。测试只在临时仓库中创建测试标签，用本地命令记录发布参数。
 
 ### macOS 签名与公证
 
@@ -50,7 +46,7 @@ GitHub 托管运行器可通过以下五个 Actions Secrets 启用 Developer ID 
 
 ```powershell
 choco install nsis --version=3.13.0 --yes
-$tag = 'v' + (Get-Content -LiteralPath VERSION -Raw).Trim()
+$tag = 'windows-v' + (Get-Content -LiteralPath apps/windows/VERSION -Raw).Trim()
 ./scripts/Package-Windows.ps1 -Tag $tag
 ```
 
@@ -71,12 +67,18 @@ scripts/macos/package-dmg.sh "$build"
 
 ## 发布顺序
 
-先按各平台的实际进度更新对应版本文件，完成相应验收，将包含工作流、两端源码和版本变更的提交合入并推送到 `main`。再从已核对的提交创建未使用的附注标签，英文更新说明可保存在 UTF-8 的 `artifacts/release-notes.md`。只改 Mac 版本文件不会触发发布。两端同时发布仍需一个未使用的 Windows 版本标签，不移动旧版。仅在确认公开发布后推送新标签。
+仅更新本次要发布的平台版本。完成验收后，将含新工作流、源码及版本文件的提交合入 `main`。在仓库根目录用 Bash 执行以下步骤。将 `platform` 设为 `macos` 或 `windows`，对应平台的英文更新说明存入 UTF-8 文件 `artifacts/macos-notes.md` 或 `artifacts/windows-notes.md`。只推送要发布的平台标签。两个平台都要发版时，分别执行一次。
 
 ```bash
-tag="v$(scripts/release-version.sh)"
-git tag -a "$tag" --cleanup=whitespace -F artifacts/release-notes.md
+set -eu
+git switch main
+platform=macos
+version="$(scripts/release-version.sh "--$platform")"
+tag="$platform-v$version"
+git tag -a "$tag" --cleanup=whitespace -F "artifacts/$platform-notes.md"
 git tag --list "$tag" --format='%(contents)'
+git push origin main
+scripts/release-version.sh "--$platform" "$tag"
 git push origin "refs/tags/$tag"
 ```
 

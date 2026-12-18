@@ -1,20 +1,14 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（根目录 [VERSION](../VERSION)），macOS 版本为 **0.16.2**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 版本为 **0.16.2**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
-## 双平台安装包 · 2026-12-18
+## 分平台发布 · 2026-12-18
 
-本轮按用户要求将 `macos` 快进合入本地 `main`，以附注标签 `v2.0.10` 标记双平台发布版本。合入前本地和远端 `main` 均为 `5b53e32`，均未查到同名标签。`macos` 截至 `47b9836` 包含此前的全部 main 提交，版本读取、工作流静态检查和差异空白检查通过。由维护者手动先推送 `main`，再推送标签触发[双平台构建](RELEASING.md)。
+[联合版 v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 保留在 `5d1de3f`，提供 Windows 2.0.10 和 macOS 0.16.0。此前的[安装包验证](validation/engineering/installers-2026-12-18.md)和[分平台版本验证](validation/engineering/platform-versions-2026-12-18.md)记录当时的构建和验收范围。
 
-提交 `d15a235` 拆分两端版本。Windows 文件和标签规则不变，macOS 开发包、分发包与 DMG 使用 M4.4 的版本号。一次标签推送仍并行构建两个平台，Release 标题列出两个版本。工作流静态检查、隔离发布模拟、Rust 和 Swift 测试、Windows 目标类型检查均通过。远端运行和实机安装待验。[验证记录](validation/engineering/platform-versions-2026-12-18.md)
+`codex/platform-releases` 从 `92ae58b` 接续。Windows 版本文件已移至应用目录。新工作流根据 `windows-vX.Y.Z` 或 `macos-vX.Y.Z` 单独构建并发布对应平台，安装包附独立校验文件。两个 README 都提供分平台版本列表和联合版直链。提交主题为 `ci(release): publish Windows and macOS from independent platform tags`。
 
-从 `d15a235` 构建的 macOS **0.16.0 (231)** 临时签名映像为 `dist/kiki-v0.16.0-macos-arm64.dmg`，未经公证，系统可能阻止打开。固定开发签名试用包为 `dist/macos/release-d15a235-231-dev/kiki.app`。签名、映像挂载和校验值[复核通过](validation/engineering/platform-versions-2026-12-18.md#提交后复核)。
-
-`macos` 分支提交 `69113f6` 已实现[双平台发布工作流](RELEASING.md)。新建的 `vX.Y.Z` 标签需与 VERSION 一致且提交已进入 main。Windows 当前用户安装程序与 macOS DMG 并行构建，检查通过后同一次发布。Windows 停止提供便携 ZIP。macOS 分发凭据未配齐时按用户选择保留临时签名，在 Release 提示未经公证和系统拦截风险。
-
-此前统一版本方案从该提交构建 **2.0.10 (229)**，当时的本地临时签名映像为 `dist/kiki-v2.0.10-macos-arm64.dmg`，固定开发签名试用包为 `dist/macos/release-69113f6-229-dev/kiki.app`。[校验记录](validation/engineering/installers-2026-12-18.md#提交后复核)
-
-工作流静态检查、隔离标签及发布模拟、PowerShell 与 NSIS 测试文件打包、Mac 固定签名构建和临时签名 DMG 验证通过。下一步在 Windows 运行器验证真实安装、覆盖与卸载，按 [U6-1、U6-2](validation/macos/README.md#u6) 亲测 Mac 安装与升级。远端运行和正式签名公证未验。[验证范围](validation/engineering/installers-2026-12-18.md)
+工作流静态检查、独立发布模拟、Windows 目标类型检查、PowerShell 和 NSIS 测试打包、Mac 自动测试及临时签名 DMG 检查通过。[验证记录](validation/engineering/independent-releases-2026-12-18.md)包含本地 0.16.2 (237) 包路径。未推送或创建新版本标签。下一步由维护者按[发布顺序](RELEASING.md#发布顺序)推送。首次独立发布、Windows 原生安装测试、Mac 正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。
 
 <a id="mac-status"></a>
 

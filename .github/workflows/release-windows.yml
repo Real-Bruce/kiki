@@ -1,0 +1,59 @@
+name: 发布 Windows 安装程序
+
+on:
+  push:
+    tags:
+      - 'windows-v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对 Windows 标签、版本和 main 提交历史
+        id: check
+        shell: bash
+        run: |
+          version="$(scripts/release-version.sh --windows "$GITHUB_REF_NAME")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: 安装 NSIS
+        run: choco install nsis --version=3.13.0 --yes --no-progress
+      - name: 构建 Windows x64 安装程序
+        run: ./scripts/Package-Windows.ps1 -Tag $env:GITHUB_REF_NAME
+      - name: 检查静默安装、覆盖安装和卸载
+        run: ./scripts/windows/Test-Installer.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-windows
+          path: |
+            dist/kiki-v${{ steps.check.outputs.version }}-windows-x64-setup.exe
+            dist/kiki-v${{ steps.check.outputs.version }}-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-windows
+          path: dist
+      - name: 校验并发布 Windows 安装程序
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh --windows
