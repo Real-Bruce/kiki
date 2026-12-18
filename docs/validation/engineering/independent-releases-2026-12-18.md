@@ -25,3 +25,12 @@ macOS 27.3 上用 Command Line Tools 执行 `scripts/macos/verify.sh platform-pu
 | `dist/kiki-v0.16.2-macos-arm64.dmg` | `0cb875e501b4b76727d78383603e293be602eacfe7ebea205a525c53ef43b290` |
 
 未使用正式分发凭据、提交 Apple 公证、操作真实界面、推送或触发远端 Actions。临时签名映像可能被系统拦截。安装和升级由用户按 [U6-1、U6-2](../macos/README.md#u6) 亲测。
+
+## macOS 0.16.3 合并预检
+
+在 `221d829` 上合入并行分支至 `d2bd9b1`。唯一冲突为进度页版本行，保留 Windows 的新路径和 macOS 的 0.16.3。逐项比对确认 `apps/macos` 和 `crates` 与修复分支一致，`apps/windows`、脚本和工作流与 `221d829` 一致。
+
+- 运行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh integration-0163-precheck`。Rust 默认及全特性各 67 项、Swift 63 项、格式、严格 Clippy、固定开发签名和依赖隔离通过，包含整屏覆盖层下的窗口命中、无修饰键的键码范围及功能键名称测试。
+- 预检包为合并提交创建前的 `dist/macos/integration-0163-precheck/kiki.app`，0.16.3 (238)，主程序 SHA-256 为 `3a12c5d6df5d25d6b0ceb0f7dcae751dda6be7f864f0fb5ad97d443d6c9091a1`。正式标签构建号按合并后的 Git 历史计算。
+- 两份工作流通过 actionlint，`scripts/tests/release.sh` 的两端隔离测试通过。沿用上文的 Windows 目标类型检查和严格 Clippy，均通过。未执行 Windows 原生安装或远端发布。
+- [U0-4a 功能键](../macos/README.md#u0) 与 [U2-1 窗口选取](../macos/README.md#u2) 待用户实机复测。未代操作界面或注册真实热键。

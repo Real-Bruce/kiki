@@ -34,13 +34,13 @@ final class CaptureState: ObservableObject {
             shortcutError = nil
         } catch EngineFailure.shortcutUnavailable {
             let recovery = shortcutRegistered ? "原快捷键仍然有效。" : "仍可从菜单栏开始截图。"
-            if CaptureShortcut.controlFunctionKeys.contains(candidate) {
+            if candidate.isFunctionKey {
                 shortcutError = "\(candidate.displayName) 无法注册。请检查「系统设置 → 键盘 → 键盘快捷键」中的冲突后重试。\(recovery)"
             } else {
                 shortcutError = "此快捷键已被占用或系统不接受该组合。\(recovery)"
             }
         } catch {
-            shortcutError = "请选择包含 Control、Option 或 Command 的快捷键。"
+            shortcutError = "请单独按 F1–F12，或使用包含 Control、Option 或 Command 的组合键。"
         }
     }
 
@@ -107,7 +107,7 @@ extension CaptureShortcut {
         kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12
     ].map { UInt32($0) }
 
-    static let controlFunctionKeys = functionCodes.map { Self(keyCode: $0, modifiers: UInt32(controlKey)) }
+    var isFunctionKey: Bool { Self.functionCodes.contains(keyCode) }
 
     static func recorded(code: UInt16, flags: NSEvent.ModifierFlags) -> Self {
         var modifiers: UInt32 = 0

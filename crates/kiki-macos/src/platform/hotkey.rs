@@ -33,6 +33,11 @@ impl Shortcut {
     const CONTROL: u32 = 1 << 12;
 
     fn valid(self) -> bool {
+        if self.modifiers == 0 {
+            // Carbon kVK_F1 through kVK_F12, in function-key order.
+            return [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+                .contains(&self.key_code);
+        }
         self.key_code <= 127
             && self.modifiers & (Self::COMMAND | Self::OPTION | Self::CONTROL) != 0
             && self.modifiers & !(Self::COMMAND | Self::SHIFT | Self::OPTION | Self::CONTROL) == 0
@@ -262,7 +267,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shortcut_requires_a_supported_modifier_and_valid_key_code() {
+    fn only_f1_through_f12_can_be_registered_without_modifiers() {
+        for key_code in 0..=127 {
+            let shortcut = Shortcut {
+                key_code,
+                modifiers: 0,
+            };
+            assert_eq!(
+                shortcut.valid(),
+                matches!(key_code, 96..=101 | 103 | 109 | 111 | 118 | 120 | 122)
+            );
+        }
+    }
+
+    #[test]
+    fn combination_requires_a_supported_modifier_and_valid_key_code() {
         assert!(Shortcut::DEFAULT.valid());
         assert!(
             !Shortcut {

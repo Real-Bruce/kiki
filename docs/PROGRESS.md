@@ -1,26 +1,30 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 版本为 **0.16.2**（[apps/macos/VERSION](../apps/macos/VERSION)，对应 M4.4）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 版本为 **0.16.3**（[apps/macos/VERSION](../apps/macos/VERSION)，M4.4 后的窗口选取及快捷键修复）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 分平台发布 · 2026-12-18
 
 [联合版 v2.0.10](https://github.com/Real-Bruce/kiki/releases/tag/v2.0.10) 保留在 `5d1de3f`，提供 Windows 2.0.10 和 macOS 0.16.0。此前的[安装包验证](validation/engineering/installers-2026-12-18.md)和[分平台版本验证](validation/engineering/platform-versions-2026-12-18.md)记录当时的构建和验收范围。
 
-`codex/platform-releases` 从 `92ae58b` 接续。Windows 版本文件已移至应用目录。新工作流根据 `windows-vX.Y.Z` 或 `macos-vX.Y.Z` 单独构建并发布对应平台，安装包附独立校验文件。两个 README 都提供分平台版本列表和联合版直链。提交主题为 `ci(release): publish Windows and macOS from independent platform tags`。
+提交 `221d829` 已将 Windows 版本文件移至应用目录。新工作流根据 `windows-vX.Y.Z` 或 `macos-vX.Y.Z` 单独构建并发布对应平台，安装包附独立校验文件。两个 README 都提供分平台版本列表和联合版直链。
 
-工作流静态检查、独立发布模拟、Windows 目标类型检查、PowerShell 和 NSIS 测试打包、Mac 自动测试及临时签名 DMG 检查通过。[验证记录](validation/engineering/independent-releases-2026-12-18.md)包含本地 0.16.2 (237) 包路径。未推送或创建新版本标签。下一步由维护者按[发布顺序](RELEASING.md#发布顺序)推送。首次独立发布、Windows 原生安装测试、Mac 正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。
+首个独立发布标签为 `macos-v0.16.3`。本轮在 `codex/platform-releases` 合入 `codex/macos-window-selection` 至 `d2bd9b1`，保留窗口选取和单键截图修复，按用户要求合入本地 `main`。合并预检通过，见[验证记录](validation/engineering/independent-releases-2026-12-18.md#macos-0163-合并预检)。Windows 继续使用联合版，无新增标签。
+
+由维护者先推送 `main`，再单独推送 `macos-v0.16.3`。远端工作流、正式签名公证及 [U6-1、U6-2](validation/macos/README.md#u6) 实机安装与升级待验。Windows 原生安装测试留待 Windows 标签触发。
 
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-18
 
-**U0-4a 功能键**　用户反馈 macOS 27、0.16.0 中 Control + F1 / F8 无法正常设置，功能键显示为键码。已统一 F1–F12 名称，允许直接选取 Control 组合，注册失败保留原绑定并提示检查冲突。[0.16.2 (236) 构建与验证](validation/macos/u0-4a-f7f979f-236-dev.md)，源码 `f7f979f`，完整重跑通过，待用户亲测。
+**U0-4a 单键截图**　按反馈移除功能键菜单，保留原录入方式。允许单独注册和读取 F1–F12，普通按键仍需组合。[0.16.3 (238) 自动验证及构建通过](validation/macos/u0-4a-d5e5b67-238-dev.md)，源码 `d5e5b67`，待用户亲测。
+
+**U0-4a 功能键（0.16.2）**　用户反馈 macOS 27、0.16.0 中 Control + F1 / F8 无法正常设置，功能键显示为键码。已统一 F1–F12 名称，允许直接选取 Control 组合，注册失败保留原绑定并提示检查冲突。[0.16.2 (236) 构建与验证](validation/macos/u0-4a-f7f979f-236-dev.md)，源码 `f7f979f`，完整重跑通过，待用户亲测。
 
 **U2-1 窗口选取回归**　用户反馈悬停无法识别窗口，单击也无法选中，原构建号未提供。本机 Quartz 元数据中有覆盖整屏的 20 层窗口。已按指针所在屏幕跳过覆盖整屏的非普通层，保留局部面板遮挡。新增负坐标副屏用例修复前失败、修复后通过。[0.16.1 (234) 构建与自动验证通过](validation/macos/u2-1-a5f2377-234-dev.md)，源码 `a5f2377`，待用户复测 U2-1。
 
 **M4.4 动态工具条已通过用户复测。** 用户上次复测的固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
-macOS 版在 `macos` 分支开发，跟踪 `origin/macos`。Windows 版 v2.0.10 位于 `main`。
+两端从 `main` 按[各自的平台标签](RELEASING.md)发布。原 `macos` 分支保留在联合版基线。
 
 2026-12-18 在 `macos` 分支提交 `1be0219`，将应用工程移至 [apps/windows](../apps/windows) 和 [apps/macos](../apps/macos)。根 Cargo 工作区默认构建 Windows，保留两端脚本入口、版本和输出目录。Windows 目标类型检查与严格 Clippy 通过，原生编译和 ZIP 待 Windows 环境验证。[迁移与检查记录](validation/engineering/apps-layout.md)
 
