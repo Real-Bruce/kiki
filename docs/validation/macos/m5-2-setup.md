@@ -7,3 +7,9 @@
 - Rust 合成负坐标 2× 副屏，验证 80 × 60 px 输出、80 × 160 px 参考帧。位移 60 行拒绝，位移 35 行后逐行核对 80 × 95 px 成图。另用 32,769 行首帧模拟拼接器初始化失败，验证旧文档不可访问，Rust 释放桌面引用，取消后可再启动。
 - Swift 无宿主测试从真实 C 接口验证带标注、待重做操作和未提交文字的跨屏重选、参考框纠错、取消后普通跨屏重开及迟到操作。首次 SwiftPM 预检受嵌套沙箱限制，随后发现新增测试的可选 UInt32 与 C 常量类型不匹配。修正后 65 项通过。原始日志在 `artifacts/macos/M5.2-{preflight,unsandboxed,rerun}.log`。
 - Windows MSVC x64 目标默认与全特性工作区类型检查及严格 Clippy 通过，资源与原生运行限制同 M5.1。未采集真实屏幕、注册热键或执行界面验收。下一项为 M5.3 实时采集。
+
+## 开发包复核
+
+在 macOS 27.3 arm64 从 `1200f08` 运行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh M5.2-1200f08-245-dev`。Rust 1.88.0 格式和严格 Clippy 通过，默认和全特性各 78 项通过（共享 57、Mac 21），Swift 无宿主及混合测试 65 项通过。完整日志在 `artifacts/macos/M5.2-1200f08-245-dev.log`。
+
+Release 开发包 `dist/macos/M5.2-1200f08-245-dev/kiki.app` 保留版本 0.16.3，构建号 245。仅 arm64，最低 macOS 14.0，动态依赖、应用标识、固定开发签名检查通过。交付目录二次核验在沙箱内返回 `CSSMERR_TP_NOT_TRUSTED`，在构建所用的正常钥匙串环境中重新运行 `codesign --verify --deep --strict` 通过。主程序 SHA-256 与构建记录一致，为 `6ae2ac639567e1d70b9dd48d88e096c5e5f6caeaf780e817dd0e2fb20549b434`。未发布，未做真实界面操作。

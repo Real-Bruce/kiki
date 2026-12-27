@@ -20,7 +20,7 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-27
 
-**M5.2 长截图状态转换**　已完成 Swift 与 Rust 的入口状态、单屏重选及 Shift 参考框校验。进入即丢弃普通文档和草稿，取消及首帧失败不恢复。[非界面验证](validation/macos/m5-2-setup.md)。下一项为 M5.3 实时采集。工具条入口待 M5 完整接入后开放。
+**M5.2 长截图状态转换**　已完成 Swift 与 Rust 的入口状态、单屏重选及 Shift 参考框校验。进入即丢弃普通文档和草稿，取消及首帧失败不恢复。源码 `1200f08`，[0.16.3 (245) 非界面验证及构建通过](validation/macos/m5-2-setup.md)。Rust 默认及全特性各 78 项、Swift 65 项通过。下一项为 M5.3 实时采集。工具条入口待 M5 完整接入后开放。
 
 **M5.1 长截图离线帧匹配**　已实现无方向输入的接缝匹配和回滚识别。默认与全特性 Rust 各 75 项、Release 长截图专项 16 项、Windows 目标类型检查及严格 Clippy 通过。[离线验证](validation/macos/m5-1-offline.md)，实现提交 `d4b1d8e`。
 
