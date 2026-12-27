@@ -20,3 +20,13 @@
 测试改为订阅输出忙碌状态，调试流按实际进度轮询，截图测试套件为每项设置 1 分钟时间上限。保留输出内容、失败恢复和停流断言。未调整产品运行时超时。
 
 修正后 Rust 默认和全特性各 87 项通过，Swift 无宿主及混合测试 68 项通过，耗时 31.148 秒。日志为 `artifacts/macos/M5.5-async.log`。
+
+<a id="build-250"></a>
+
+## 交付构建 0.17.0 (250)
+
+从干净的 `ab73b0a658b8af78baf2f3d716abb90b94539f23` 使用 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh M5-ab73b0a-250-dev`。格式、两套严格 Clippy、Rust 默认和全特性各 87 项（共享 60、Mac 27）、Swift 无宿主与混合测试 68 项、Release 构建和包检查全部通过。日志为 `artifacts/macos/M5-ab73b0a-250-dev.log`。
+
+- 交付目录为 `dist/macos/M5-ab73b0a-250-dev/kiki.app`。仅 arm64，最低 macOS 14.0。固定开发证书、应用标识 `com.realbruce.kiki`、版本、系统动态依赖和无调试夹具导出检查通过。目录包含主程序、Info.plist、图标、许可和签名。
+- 交付目录再次执行 `codesign --verify --deep --strict` 通过。主程序 SHA-256 与构建时一致，为 `d435e266b40bf0ea4a7a3fe7fee67846bd6ee7d7e7703f50dba9b2b7f71e8288`。主程序 2,823,104 字节，比 M5.2 构建 245 增加 382,832 字节，含新功能与桥接代码。
+- 本轮未启动应用或实际录屏，未进行正式公证和发布。用户亲测 [U5-1 至 U5-5](README.md#u5) 待反馈。

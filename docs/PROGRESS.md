@@ -20,7 +20,9 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-27
 
-**M5.5 上限与取消重开**　已实现精确到限停流和取消后有界等待。通过 [12 MiB 长图、分配失败与 100 轮模拟验证](validation/macos/m5-5-limits.md)，已备好 [U5 测试材料](validation/macos/u5-numbered.txt)。源码 `f245d05`，交付前复跑有四项异步测试超时，构建 249 未出包。改用完成状态等待后 68 项通过，待重建。
+**M5 已交付用户亲测**　[0.17.0 (250) 自动验证及构建通过](validation/macos/m5-5-limits.md#build-250)。源码 `ab73b0a`，固定签名开发包 `dist/macos/M5-ab73b0a-250-dev/kiki.app`。默认关闭，在截图设置中开启。真实屏幕流、接缝、触控板及成图操作待 [U5-1 至 U5-5](validation/macos/README.md#u5)。下一步按反馈复测，并推进 M6 性能、包检查与发布准备。未发布。
+
+**M5.5 上限与取消重开**　已实现精确到限停流和取消后有界等待。通过 [12 MiB 长图、分配失败与 100 轮模拟验证](validation/macos/m5-5-limits.md)，已备好 [U5 测试材料](validation/macos/u5-numbered.txt)。源码 `f245d05`，交付前复跑有四项异步测试超时，构建 249 未出包。改用完成状态等待后 68 项通过，已重建为 250。
 
 **M5.4 静态长图编辑**　已接入默认关闭的长截图工具、完成后定位与标注、整图输出。Rust 两套各 82 项、Swift 68 项通过，含 256 种工具组合。[非界面验证](validation/macos/m5-4-editor.md)。源码 `409321e`。
 
@@ -66,6 +68,7 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 | M4.2 连续编号 | 默认关闭。单击插入、拖动移动，删除后连续重排，撤销恢复位置和序号。滚轮及滑杆调整直径 | Rust 64 项、Swift 55 项、浅深色离屏预览、PNG/JPEG 像素和固定签名通过 | 用户确认复测通过 | `0.14.0 (21)`，源码 `24c952d`。[构建与验证](validation/macos/m4-2-24c952d-21-dev.md) |
 | M4.3 取色 | 默认关闭。读取冻结底图的原始像素，Shift 切换 HEX/RGB，单击复制后可继续取色 | Rust 65 项、Swift 57 项、密度和透明间隙、Shift、复制失败重试及固定签名检查通过 | 用户确认 U4-3 复测通过，外接屏环境未另列 | `0.15.0 (22)`，源码 `3d346cc`。[构建与验证](validation/macos/m4-3-3d346cc-22-dev.md) |
 | M4.4 动态工具条 | 七项可选工具跟随设置，窄屏收入「更多」。撤销、贴图、保存、复制和取消保留在主工具条，两处设置预览居中 | Rust 65 项、Swift 61 项、128 种组合、布局边界、菜单键盘逻辑、浅深离屏渲染和固定签名检查通过 | 用户确认复测通过，窄屏环境未另列 | `0.16.0 (23)`，源码 `ea294f0`。[构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) |
+| M5 单屏手动长截图 | 默认关闭，支持 Shift 参考框、实时预览、静态编辑和整图输出 | Rust 两套各 87 项、Swift 68 项、256 种工具组合、100 轮模拟取消重开和固定签名检查通过 | 待用户验证 U5 | `0.17.0 (250)`，源码 `ab73b0a`。[构建与验证](validation/macos/m5-5-limits.md#build-250) |
 
 已确认 SwiftUI 界面、Rust 系统交互，最低 macOS 14.0，仅支持 Apple Silicon。默认截图键为 Control + 1（⌃1）。开发与试用交付独立的 `kiki.app`，正式分发使用 DMG，后续再考虑 Homebrew Cask。
 
