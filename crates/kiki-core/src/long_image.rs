@@ -194,16 +194,25 @@ impl Stitcher {
         (self.viewed, self.output_bottom - self.output_top)
     }
 
+    /// The Windows caller supplies the direction of the forwarded wheel event.
     pub fn accept(&mut self, frame: &Image, down: bool) -> Result<Step, String> {
+        self.observe(frame, Some(down))
+    }
+
+    /// Match without input events. A rollback can move the viewport but never
+    /// extends the document. Ambiguous motion leaves both unchanged.
+    pub fn accept_auto(&mut self, frame: &Image) -> Result<Step, String> {
+        self.observe(frame, None)
+    }
+
+    fn observe(&mut self, frame: &Image, down: Option<bool>) -> Result<Step, String> {
         let stride = self.image.stride() as usize;
         let height = self.frame_height;
         if frame.stride() as usize != stride || frame.pixels().len() != stride * height {
             return Err("长截图视口尺寸已变化".into());
         }
         let data = frame.pixels();
-        let last = self.rows.len() - height;
-        let old = self.image.pixels();
-        if old[self.viewed * stride..(self.viewed + height) * stride] == *data {
+        if self.image.pixels()[self.viewed * stride..(self.viewed + height) * stride] == *data {
             return Ok(Step::Known);
         }
         let mut hashes = Vec::new();
@@ -211,82 +220,81 @@ impl Stitcher {
             .try_reserve_exact(height)
             .map_err(|_| "没有足够内存匹配长截图")?;
         hashes.extend(data.chunks_exact(stride).map(fingerprint));
-        let mut found = None;
-        // Search both known content and the tail. Only overlaps with visual
-        // detail can compete for a unique pixel-exact seam.
-        let min_overlap = (height / 4).max(12);
-        let exact_detail = exact_detail_prefix_len(&hashes);
-        let end = if down {
-            self.rows.len().saturating_sub(min_overlap)
-        } else {
-            last
-        };
-        let start = if down { self.viewed } else { 0 };
-        for offset in start..=end {
-            if !down && offset > self.viewed {
-                break;
-            }
-            let overlap = (self.rows.len() - offset).min(height);
-            if overlap < exact_detail
-                || self.rows[offset] != hashes[0]
-                || self.rows[offset + overlap - 1] != hashes[overlap - 1]
-                || self.rows[offset + overlap / 2] != hashes[overlap / 2]
-                || self.rows[offset..offset + overlap] != hashes[..overlap]
-                || old[offset * stride..(offset + overlap) * stride] != data[..overlap * stride]
-            {
-                continue;
-            }
-            if found.is_some() {
-                return Ok(Step::Unmatched);
-            }
-            found = Some((offset, overlap));
-        }
-        let output_height = self.output_bottom - self.output_top;
-        if found.is_none() && output_height == height && frame.stride() >= 64 * 4 {
-            let mut changes = Vec::new();
-            changes
-                .try_reserve_exact(height)
-                .map_err(|_| "没有足够内存检查长截图接缝")?;
-            changes.extend((1..height).filter(|&y| hashes[y - 1] != hashes[y]));
-            let mut plausible = 0;
-            for offset in start..=end {
-                if !down && offset > self.viewed {
-                    break;
-                }
-                let overlap = (self.rows.len() - offset).min(height);
-                if overlap < min_overlap {
-                    continue;
-                }
-                let old = &self.rows[offset..offset + overlap];
-                let new = &hashes[..overlap];
-                if !coarse_match(old, new, &changes) {
-                    continue;
-                }
-                plausible += 1;
-                // Repeated or largely empty pages can generate many candidates. Keep
-                // the search bounded and pause if the alignment is ambiguous.
-                if plausible > 64 {
-                    return Ok(Step::Unmatched);
-                }
-                if reliable_overlap(old, new) {
-                    if found.is_some() {
-                        return Ok(Step::Unmatched);
-                    }
-                    found = Some((offset, overlap));
-                }
-            }
-        }
-        let Some((offset, overlap)) = found else {
+        let Some(offset) = self.locate(frame, &hashes, down)? else {
             return Ok(Step::Unmatched);
         };
-        if overlap == height {
+        self.commit(data, &hashes, offset)
+    }
+
+    fn locate(
+        &self,
+        frame: &Image,
+        hashes: &[RowKey],
+        down: Option<bool>,
+    ) -> Result<Option<usize>, String> {
+        let height = self.frame_height;
+        let min_overlap = (height / 4).max(12);
+        let end = self.rows.len().saturating_sub(min_overlap);
+        let offsets = match down {
+            Some(true) => self.viewed..=end,
+            Some(false) => 0..=self.viewed,
+            None => 0..=end,
+        };
+        let document = Band {
+            rows: &self.rows,
+            pixels: self.image.pixels(),
+        };
+        let incoming = Band {
+            rows: hashes,
+            pixels: frame.pixels(),
+        };
+        let output_height = self.output_bottom - self.output_top;
+        let search = Search {
+            stride: frame.stride() as usize,
+            min_overlap,
+            allow_repaint: output_height == height && frame.stride() >= 64 * 4,
+            automatic: down.is_none(),
+        };
+        let Alignment::Unique(offset) = search.find(document, incoming, offsets)? else {
+            return Ok(None);
+        };
+        let overlap = self.rows.len() - offset;
+        if overlap < height && search.automatic {
+            // A reverse scroll past the initial viewport can also look like a
+            // forward seam on periodic pages. Test the opposite overlap without
+            // ever prepending rows or mutating the current viewport.
+            let first = Band {
+                rows: &self.rows[..height],
+                pixels: &self.image.pixels()[..frame.pixels().len()],
+            };
+            if search.find(incoming, first, 1..=height.saturating_sub(min_overlap))?
+                != Alignment::None
+            {
+                return Ok(None);
+            }
+            // A solid strip at the output edge can be elastic overscroll.
+            // A taller reference can independently align a blank output, and
+            // its bottom edge is outside the exported viewport.
+            let tail = &incoming.pixels[overlap * search.stride..];
+            if self.output_bottom == height && tail.chunks_exact(4).all(|pixel| pixel == &tail[..4])
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(offset))
+    }
+
+    fn commit(&mut self, data: &[u8], hashes: &[RowKey], offset: usize) -> Result<Step, String> {
+        let height = self.frame_height;
+        let overlap = self.rows.len() - offset;
+        if overlap >= height {
             self.viewed = offset;
             return Ok(Step::Known);
         }
+        let stride = self.image.stride() as usize;
         let new_rows = height - overlap;
-        // The reference can match across a gap larger than the output viewport.
-        // Require overlap between consecutive output bands before adding rows.
-        if output_height != height && new_rows >= output_height {
+        // A reference can match across a gap larger than the output viewport.
+        if new_rows >= self.output_bottom - self.output_top {
             return Ok(Step::Unmatched);
         }
         let max_rows = MAX_HEIGHT.min(MAX_BYTES / stride);
@@ -298,6 +306,92 @@ impl Stitcher {
         self.rows.extend_from_slice(&hashes[overlap..]);
         self.viewed = offset;
         Ok(Step::Added)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Band<'a> {
+    rows: &'a [RowKey],
+    pixels: &'a [u8],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Alignment {
+    None,
+    Unique(usize),
+    Ambiguous,
+}
+
+struct Search {
+    stride: usize,
+    min_overlap: usize,
+    allow_repaint: bool,
+    automatic: bool,
+}
+
+impl Search {
+    fn find(
+        &self,
+        document: Band<'_>,
+        incoming: Band<'_>,
+        offsets: std::ops::RangeInclusive<usize>,
+    ) -> Result<Alignment, String> {
+        let hashes = incoming.rows;
+        let height = hashes.len();
+        let stride = self.stride;
+        let mut found = Alignment::None;
+        let exact_detail = exact_detail_prefix_len(hashes);
+        for offset in offsets.clone() {
+            let overlap = (document.rows.len() - offset).min(height);
+            if overlap < exact_detail
+                || document.rows[offset] != hashes[0]
+                || document.rows[offset + overlap - 1] != hashes[overlap - 1]
+                || document.rows[offset + overlap / 2] != hashes[overlap / 2]
+                || document.rows[offset..offset + overlap] != hashes[..overlap]
+                || document.pixels[offset * stride..(offset + overlap) * stride]
+                    != incoming.pixels[..overlap * stride]
+            {
+                continue;
+            }
+            if found != Alignment::None {
+                return Ok(Alignment::Ambiguous);
+            }
+            found = Alignment::Unique(offset);
+        }
+
+        // With no direction hint, even an exact tail must compete with a
+        // slightly repainted known viewport. Keep the directed fast path.
+        if !self.allow_repaint || (!self.automatic && found != Alignment::None) {
+            return Ok(found);
+        }
+        let mut changes = Vec::new();
+        changes
+            .try_reserve_exact(height)
+            .map_err(|_| "没有足够内存检查长截图接缝")?;
+        changes.extend((1..height).filter(|&y| hashes[y - 1] != hashes[y]));
+        let mut plausible = 0;
+        for offset in offsets {
+            let overlap = (document.rows.len() - offset).min(height);
+            if overlap < self.min_overlap || found == Alignment::Unique(offset) {
+                continue;
+            }
+            let old = &document.rows[offset..offset + overlap];
+            let new = &hashes[..overlap];
+            if !coarse_match(old, new, &changes) {
+                continue;
+            }
+            plausible += 1;
+            if plausible > 64 {
+                return Ok(Alignment::Ambiguous);
+            }
+            if reliable_overlap(old, new) {
+                if found != Alignment::None {
+                    return Ok(Alignment::Ambiguous);
+                }
+                found = Alignment::Unique(offset);
+            }
+        }
+        Ok(found)
     }
 }
 
@@ -664,3 +758,6 @@ mod tests {
         assert_eq!(v.to_screen(v.to_document(p)), p);
     }
 }
+
+#[cfg(test)]
+mod auto_tests;

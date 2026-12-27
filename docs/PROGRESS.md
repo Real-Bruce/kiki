@@ -18,7 +18,9 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 <a id="mac-status"></a>
 
-## macOS 版开发交接 · 2026-12-18
+## macOS 版开发交接 · 2026-12-27
+
+**M5.1 长截图离线帧匹配**　已实现无方向输入的接缝匹配和回滚识别。默认与全特性 Rust 各 75 项、Release 长截图专项 16 项、Windows 目标类型检查及严格 Clippy 通过。[离线验证](validation/macos/m5-1-offline.md)。下一项为 M5.2 状态转换。长截图入口待 M5 完整接入后开放。
 
 **U0-4a 单键截图**　按反馈移除功能键菜单，保留原录入方式。允许单独注册和读取 F1–F12，普通按键仍需组合。[0.16.3 (238) 自动验证及构建通过](validation/macos/u0-4a-d5e5b67-238-dev.md)，源码 `d5e5b67`，待用户亲测。
 
@@ -26,7 +28,7 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 **U2-1 窗口选取回归**　用户反馈悬停无法识别窗口，单击也无法选中，原构建号未提供。本机 Quartz 元数据中有覆盖整屏的 20 层窗口。已按指针所在屏幕跳过覆盖整屏的非普通层，保留局部面板遮挡。新增负坐标副屏用例修复前失败、修复后通过。[0.16.1 (234) 构建与自动验证通过](validation/macos/u2-1-a5f2377-234-dev.md)，源码 `a5f2377`，待用户复测 U2-1。
 
-**M4.4 动态工具条已通过用户复测。** 用户上次复测的固定签名版为 `0.16.0 (23)`，下一项代码任务为 M5.1 长截图离线帧匹配。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
+**M4.4 动态工具条已通过用户复测。** 用户上次复测的固定签名版为 `0.16.0 (23)`。 [构建与验证](validation/macos/m4-4-ea294f0-23-dev.md) · [开发计划](MACOS_DEVELOPMENT_PLAN.md)
 
 两端从 `main` 按[各自的平台标签](RELEASING.md)发布。原 `macos` 分支保留在联合版基线。
 
