@@ -20,7 +20,7 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-27
 
-**M5.5 上限与取消重开**　已实现精确到限停流和取消后有界等待。通过 [12 MiB 长图、分配失败与 100 轮模拟验证](validation/macos/m5-5-limits.md)，已备好 [U5 测试材料](validation/macos/u5-numbered.txt)。下一步构建固定签名的 0.17.0 开发包，交付 U5。
+**M5.5 上限与取消重开**　已实现精确到限停流和取消后有界等待。通过 [12 MiB 长图、分配失败与 100 轮模拟验证](validation/macos/m5-5-limits.md)，已备好 [U5 测试材料](validation/macos/u5-numbered.txt)。源码 `f245d05`，交付前复跑有四项异步测试超时，构建 249 未出包。改用完成状态等待后 68 项通过，待重建。
 
 **M5.4 静态长图编辑**　已接入默认关闭的长截图工具、完成后定位与标注、整图输出。Rust 两套各 82 项、Swift 68 项通过，含 256 种工具组合。[非界面验证](validation/macos/m5-4-editor.md)。源码 `409321e`。
 

@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 @testable import KikiLogic
 #endif
 
+@Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct CaptureTests {
     @Test(.timeLimit(.minutes(1))) func shutdownCancelsOutputAndWaitsForBackgroundWork() async {
@@ -69,7 +70,7 @@ struct CaptureTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func streamPreviewAndFinishedImageOwnIndependentPixels() async throws {
+    @Test func streamPreviewAndFinishedImageOwnIndependentPixels() async throws {
         let engine = try RustEngineClient()
         let id = try engine.beginEditorFixture(width: 96, height: 100)
         let frames = try #require(try engine.takeDesktop(session: id))
@@ -82,10 +83,9 @@ struct CaptureTests {
         model.perform(.fullScreen)
         model.perform(.longCapture)
         try engine.beginStreamFixture(session: id)
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(5)
+        // The suite bounds the wait. Other main-actor tests may run between polls.
         var last: ScrollProgress?
-        while clock.now < deadline {
+        while !Task.isCancelled {
             if let next = try engine.streamProgress(session: id) {
                 last = next
                 if next.height == 150 { break }
@@ -97,7 +97,7 @@ struct CaptureTests {
         #expect(preview.height == 150 && preview.top == 50 && preview.visible == 100)
         try engine.finishStream(session: id)
         var phase = preview.phase
-        while clock.now < deadline && phase == KIKI_STREAM_CAPTURING {
+        while phase == KIKI_STREAM_CAPTURING {
             if let next = try engine.streamProgress(session: id) { phase = next.phase }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -1254,7 +1254,7 @@ struct CaptureTests {
         #expect(try Data(contentsOf: other) == Data(contentsOf: edited))
     }
 
-    @Test(.timeLimit(.minutes(1))) func mosaicMovementResizeAndGranularityUpdateTheRealEditor() async throws {
+    @Test func mosaicMovementResizeAndGranularityUpdateTheRealEditor() async throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture(width: 100, height: 90)
         let frames = try #require(try engine.takeDesktop(session: session))
@@ -1819,9 +1819,9 @@ struct CaptureTests {
     }
 
     private func waitForOutput(_ model: CaptureEditorModel) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(5)
-        while model.busy && clock.now < deadline { try await clock.sleep(for: .milliseconds(5)) }
+        for await busy in model.$busy.values {
+            if !busy { break }
+        }
         try #require(!model.busy)
     }
 
