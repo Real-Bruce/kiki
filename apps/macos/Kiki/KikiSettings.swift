@@ -188,6 +188,15 @@ struct KikiSettings: View {
                         }
                     }
                     Toggle(isOn: Binding(
+                        get: { preferences.values.screenshot.longCaptureEnabled },
+                        set: { value in preferences.update { $0.screenshot.longCaptureEnabled = value } }
+                    )) {
+                        Label { Text(CaptureAction.longCapture.label) } icon: { CaptureActionIcon(action: .longCapture) }
+                    }
+                    .toggleStyle(.switch)
+                    Text("进入长截图会清空本次标注、文字草稿和撤销记录")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Toggle(isOn: Binding(
                         get: { preferences.values.screenshot.pickerEnabled },
                         set: { value in preferences.update { $0.screenshot.pickerEnabled = value } }
                     )) {
@@ -341,6 +350,9 @@ struct KikiSettings: View {
                 }
                 if preferences.values.screenshot.includes(.sequence) {
                     Text("单击插入下一个编号，拖动已有编号可移动。滚轮和直径滑块用于调整大小。")
+                }
+                if preferences.values.screenshot.longCaptureEnabled {
+                    Text("框选单屏正文后点长截图，在原应用中向下滚动。按住 Shift 点长截图可再框选包含原选区的参考区域。完成后在右侧缩略图上滚动或拖动定位。")
                 }
                 if preferences.values.screenshot.pickerEnabled {
                     Text("使用取色工具时，每按一次 Shift 切换格式，单击复制当前颜色。")

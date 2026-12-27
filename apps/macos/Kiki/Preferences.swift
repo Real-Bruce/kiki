@@ -53,6 +53,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     static let cornerRadiusRange = 0...256
 
     var tools: UInt8 = 15
+    var longCaptureEnabled = false
     var showsHints = true
     var color: UInt32 = 0xFF3B40
     var rectangleWidth: UInt8 = 3
@@ -65,7 +66,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     private(set) var cornerRadius: UInt16 = 0
 
     private enum CodingKeys: String, CodingKey {
-        case tools, showsHints, color, rectangleWidth, arrowWidth, penWidth, textSize
+        case tools, longCaptureEnabled, showsHints, color, rectangleWidth, arrowWidth, penWidth, textSize
         case outputFormat, cornerRadius, mosaicSize, sequenceSize
     }
 
@@ -74,6 +75,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         tools = try fields.decode(UInt8.self, forKey: .tools)
+        longCaptureEnabled = try fields.decodeIfPresent(Bool.self, forKey: .longCaptureEnabled) ?? false
         showsHints = try fields.decode(Bool.self, forKey: .showsHints)
         color = try fields.decode(UInt32.self, forKey: .color)
         rectangleWidth = try fields.decode(UInt8.self, forKey: .rectangleWidth)
@@ -140,7 +142,7 @@ struct ScreenshotPreferences: Codable, Equatable, Sendable {
 }
 
 struct KikiPreferences: Codable, Equatable, Sendable {
-    static let currentVersion = 5
+    static let currentVersion = 6
     var version = Self.currentVersion
     var screenshot = ScreenshotPreferences()
     var appearance = KikiAppearance.system

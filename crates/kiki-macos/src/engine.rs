@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::document::Document;
+use crate::document::{CapturePreferences, Document};
 use crate::long_capture::{LongSetup, Region, live::Live};
 use crate::window_targets::PointRect;
 use kiki_core::session::{SessionGate, SessionId};
@@ -132,6 +132,9 @@ impl Engine {
         reference: bool,
     ) -> Result<&LongSetup, Status> {
         self.session(session)?;
+        if self.edit.as_ref().is_some_and(|document| document.fixed) {
+            return Err(Status::Invalid);
+        }
         let document = self.edit.take().ok_or(Status::Stale)?;
         let (desktop, selection) = document.into_long_selection();
         Ok(self
@@ -174,6 +177,25 @@ impl Engine {
             .as_ref()
             .filter(|live| !live.cancelled())
             .ok_or(Status::Stale)
+    }
+
+    pub(crate) fn edit_long(
+        &mut self,
+        session: u64,
+        preferences: CapturePreferences,
+    ) -> Result<(), Status> {
+        let frame = self.stream(session)?.result()?;
+        // The finished frame uses one logical unit per original pixel.
+        let mut document = Document::new(Arc::new(Desktop {
+            bounds: frame.bounds,
+            frames: vec![frame],
+            windows: None,
+        }))?;
+        document.apply_preferences(preferences)?;
+        document.fix_output()?;
+        self.edit = Some(document);
+        self.live = None;
+        Ok(())
     }
 
     pub(crate) fn document(&mut self, session: u64) -> Result<&mut Document, Status> {

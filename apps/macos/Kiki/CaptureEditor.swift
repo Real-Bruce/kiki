@@ -3,14 +3,15 @@ import KikiRust
 import SwiftUI
 
 enum CaptureAction: Hashable {
-    case rectangle, arrow, pen, text, mosaic, sequence, picker, undo, pin, save, copy, cancel, redo, delete, fullScreen
+    case rectangle, arrow, pen, text, mosaic, sequence, longCapture, picker, undo, pin, save, copy, cancel, redo, delete, fullScreen
 
-    static let toolbarTools: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker]
+    static let toolbarTools: [Self] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .longCapture, .picker]
     static let fixedToolbarActions: [Self] = [.undo, .pin, .save, .copy, .cancel]
 
     static func toolbar(for preferences: ScreenshotPreferences) -> [Self] {
         toolbarTools.filter {
-            $0 == .picker ? preferences.pickerEnabled : $0.drawingTool.map(preferences.includes) == true
+            if $0 == .longCapture { return preferences.longCaptureEnabled }
+            return $0 == .picker ? preferences.pickerEnabled : $0.drawingTool.map(preferences.includes) == true
         } + fixedToolbarActions
     }
 
@@ -18,7 +19,7 @@ enum CaptureAction: Hashable {
 
     fileprivate var toolbarGroup: ToolbarGroup {
         switch self {
-        case .picker, .undo: return .utility
+        case .longCapture, .picker, .undo: return .utility
         case .pin, .save, .copy: return .output
         case .cancel: return .dismiss
         default: return .drawing
@@ -58,6 +59,7 @@ enum CaptureAction: Hashable {
         case .text: return "文字"
         case .mosaic: return "马赛克"
         case .sequence: return "编号"
+        case .longCapture: return "长截图"
         case .picker: return "取色"
         case .undo: return "撤销（⌘Z）"
         case .pin: return "贴图（⇧⌘P）"
@@ -77,6 +79,7 @@ enum CaptureAction: Hashable {
         case .pen: return "scribble"
         case .text, .mosaic: return nil
         case .sequence: return "1.circle"
+        case .longCapture: return "chevron.down.2"
         case .picker: return "eyedropper"
         case .undo: return "arrow.uturn.backward"
         case .pin: return "pin"
@@ -371,7 +374,8 @@ struct PickerReadout: Equatable {
 
 @MainActor
 final class CaptureEditorModel: ObservableObject {
-    var onLongComplete: ((CaptureFrame) -> Void)?
+    @Published private(set) var longViewport: LongViewport?
+    private(set) var longPreview: CGImage?
     var onLongReady: ((CGRect, UInt32) -> Void)?
     private var longStart: CGPoint?
     @Published private(set) var longDrag: CGRect?
@@ -392,9 +396,9 @@ final class CaptureEditorModel: ObservableObject {
     }
     let engine: RustEngineClient
     let session: UInt64
-    let frames: [CaptureFrame]
+    private(set) var frames: [CaptureFrame]
     let preferences: ScreenshotPreferences
-    let toolbarActions: [CaptureAction]
+    private(set) var toolbarActions: [CaptureAction]
     private var hoverDisplay: UInt32?
     var moveSelection = false
     var chooseSaveDestination: (() async -> ScreenshotSaveDestination?)?
@@ -480,9 +484,27 @@ final class CaptureEditorModel: ObservableObject {
         controlDisplay = initialDisplay
     }
 
-    // No toolbar entry until live capture and static long-image editing are ready.
+    func openLongImage(_ frame: CaptureFrame, preview: CGImage?, safeArea: CGRect) throws {
+        let viewport = try LongViewport(document: frame.bounds.size, safe: safeArea)
+        try engine.applyCapturePreferences(session: session, preferences, longImage: true)
+        frames = [frame]
+        controlDisplay = frame.displayID
+        toolbarActions.removeAll { $0 == .longCapture }
+        longPreview = preview
+        longViewport = viewport
+        longSetup = nil
+        try refresh()
+    }
+
+    func navigate(_ movement: LongViewport.Movement) {
+        guard !busy, flags & KIKI_DRAG_ACTIVE == 0, longViewport != nil, finishTextEditing() else { return }
+        pickerReadout = nil
+        pickerNotice = nil
+        longViewport?.move(movement)
+    }
+
     func enterLongCapture(reference: Bool) throws {
-        guard !busy, longSetup == nil else { throw EngineFailure.busy }
+        guard !busy, longSetup == nil, longViewport == nil else { throw EngineFailure.busy }
         let setup = try engine.enterLongCapture(session: session, reference: reference)
         textDraft = nil
         textInput?.discardDraft()
@@ -787,7 +809,7 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func scrollSize(_ event: NSEvent) -> Bool {
-        guard (hasMosaicTool || hasSequenceTool), !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
+        guard (hasMosaicTool || hasSequenceTool || (longViewport != nil && hasSizeParameter)), !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
         guard event.momentumPhase.isEmpty else { return true }
         let precise = event.hasPreciseScrollingDeltas
         if event.phase == .began || !precise {
@@ -873,6 +895,13 @@ final class CaptureEditorModel: ObservableObject {
             return
         }
         guard flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        if action == .longCapture {
+            guard toolbarActions.contains(action), selection != nil else { return }
+            do { try enterLongCapture(reference: isShiftDown) }
+            catch { outputMessage = "无法进入长截图，请重试。" }
+            return
+        }
+        if action == .fullScreen && longViewport != nil { return }
         if action == .copy || action == .save || action == .pin {
             if layout.width != 0 { startOutput(action) }
             else if selection != nil { outputMessage = "选区需要包含屏幕画面。" }
@@ -1041,21 +1070,29 @@ struct CaptureEditor: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            canvas(colorScheme: colorScheme)
+            if let viewport = model.longViewport {
+                longCanvas(viewport)
+            } else {
+                canvas(colorScheme: colorScheme)
+            }
             SelectionPointer(
                 onDrag: { phase, point in model.drag(phase, point: desktopPoint(point)) },
                 canBeginDrag: { point in
                     if model.dismissMoreTools() { return false }
+                    if let viewport = model.longViewport, !viewport.canvas.contains(point) { return false }
                     return !model.hasPickerTool || activeToolbarBounds?.contains(point) != true
                 },
                 onHover: { point in
                     let overToolbar = model.hasPickerTool && point.map {
-                        activeToolbarBounds?.contains($0) == true
+                        activeToolbarBounds?.contains($0) == true || model.longViewport?.canvas.contains($0) == false
                     } == true
                     model.hover(at: overToolbar ? nil : point.map(desktopPoint), display: frame.displayID)
                 },
                 onScroll: model.scrollSize
             )
+            if let viewport = model.longViewport {
+                LongNavigator(viewport: viewport, preview: model.longPreview, move: model.navigate)
+            }
             if !model.busy, let readout = model.pickerReadout, readout.display == frame.displayID {
                 pickerBubble(readout)
             }
@@ -1087,6 +1124,7 @@ struct CaptureEditor: View {
                             y: (toolbar.minY - 23...toolbar.maxY).contains(labelY)
                                 ? max(safeArea.minY + 4, bounds.minY + 4) : labelY)
                     .allowsHitTesting(false)
+                    .opacity(model.longViewport == nil ? 1 : 0)
                 if let draft = model.textDraft {
                     textEditor(draft)
                 }
@@ -1173,6 +1211,22 @@ struct CaptureEditor: View {
         .allowsHitTesting(false)
     }
 
+    private func longCanvas(_ viewport: LongViewport) -> some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(nsColor: .underPageBackgroundColor)))
+            guard let slice = image.cropping(to: viewport.source),
+                  let path = model.selectionPath(on: frame.bounds) else { return }
+            context.clip(to: Path(viewport.canvas))
+            context.translateBy(x: viewport.canvas.minX, y: viewport.canvas.minY - viewport.top * viewport.scale)
+            context.scaleBy(x: viewport.scale, y: viewport.scale)
+            context.clip(to: path)
+            context.draw(Image(decorative: slice, scale: 1), in: viewport.source)
+            drawAnnotations(context, in: frame.bounds, clippedTo: path, accent: accent)
+        }
+        .allowsHitTesting(false)
+        .accessibilityLabel("长截图编辑画布")
+    }
+
     func canvas(colorScheme: ColorScheme) -> some View {
         let accent = Color.kikiAccent(colorScheme)
         return ZStack(alignment: .topLeading) {
@@ -1215,8 +1269,7 @@ struct CaptureEditor: View {
         let width = min(safeArea.width, max(wrapWidth + 12, 152))
         let contentHeight = draft.height * model.draftFontSize / draft.fontSize
         let height = min(max(45, contentHeight + 14), min(180, max(45, safeArea.height - 24)))
-        let origin = CGPoint(x: draft.origin.x - frame.bounds.minX - 6,
-                             y: draft.origin.y - frame.bounds.minY - 6)
+        let origin = localRect(CGRect(origin: draft.origin, size: .zero)).offsetBy(dx: -6, dy: -6).origin
         let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
         let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
         return InlineCaptureText(draft: draft, wrapWidth: wrapWidth, editable: !model.busy,
@@ -1391,8 +1444,12 @@ struct CaptureEditor: View {
     }
 
     private func toolbarFrame(around rect: CGRect, layout: CaptureToolbarLayout) -> CGRect {
-        CaptureToolbarLayout.placed(around: rect, in: safeArea, width: max(parameterWidth, layout.size.width),
-                                    height: layout.size.height + (model.hasSizeParameter ? 5 + parameterHeight : 0))
+        let width = max(parameterWidth, layout.size.width)
+        let height = layout.size.height + (model.hasSizeParameter ? 5 + parameterHeight : 0)
+        if model.longViewport != nil {
+            return CGRect(x: safeArea.midX - width / 2, y: safeArea.minY + 8, width: width, height: height)
+        }
+        return CaptureToolbarLayout.placed(around: rect, in: safeArea, width: width, height: height)
     }
 
     private func drawAnnotations(_ context: GraphicsContext, in rect: CGRect, clippedTo path: Path, accent: Color) {
@@ -1521,11 +1578,11 @@ struct CaptureEditor: View {
     }
 
     private func localRect(_ rect: CGRect) -> CGRect {
-        rect.offsetBy(dx: -frame.bounds.minX, dy: -frame.bounds.minY)
+        model.longViewport?.local(rect) ?? rect.offsetBy(dx: -frame.bounds.minX, dy: -frame.bounds.minY)
     }
 
     private func desktopPoint(_ local: CGPoint) -> CGPoint {
-        CGPoint(x: local.x + frame.bounds.minX, y: local.y + frame.bounds.minY)
+        model.longViewport?.pixel(local) ?? CGPoint(x: local.x + frame.bounds.minX, y: local.y + frame.bounds.minY)
     }
 
     private func handles(of rect: CGRect) -> [CGPoint] {

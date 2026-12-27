@@ -72,9 +72,15 @@ struct CaptureTests {
     @Test(.timeLimit(.minutes(1))) func streamPreviewAndFinishedImageOwnIndependentPixels() async throws {
         let engine = try RustEngineClient()
         let id = try engine.beginEditorFixture(width: 96, height: 100)
-        _ = try engine.takeDesktop(session: id)
-        try engine.edit(session: id, action: KIKI_FULL_SCREEN, display: 42)
-        _ = try engine.enterLongCapture(session: id, reference: false)
+        let frames = try #require(try engine.takeDesktop(session: id))
+        var preferences = ScreenshotPreferences()
+        preferences.longCaptureEnabled = true
+        preferences.pickerEnabled = true
+        try engine.applyCapturePreferences(session: id, preferences)
+        let model = CaptureEditorModel(engine: engine, session: id, frames: frames, initialDisplay: 42,
+                                       preferences: preferences, outputTasks: OutputTasks())
+        model.perform(.fullScreen)
+        model.perform(.longCapture)
         try engine.beginStreamFixture(session: id)
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(5)
@@ -97,6 +103,34 @@ struct CaptureTests {
         }
         try #require(phase == KIKI_STREAM_FINISHED)
         let frame = try engine.streamResult(session: id)
+        try model.openLongImage(frame, preview: preview.preview, safeArea: CGRect(x: 0, y: 0, width: 480, height: 174))
+        #expect(model.selection == frame.bounds && model.longViewport?.top == 0)
+        #expect(!model.toolbarActions.contains(.longCapture))
+        #expect(throws: EngineFailure.invalid) { try engine.enterLongCapture(session: id, reference: false) }
+        model.drag(KIKI_DRAG_BEGIN, point: .zero)
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 36, y: 39))
+        #expect(model.selection == frame.bounds)
+        model.perform(.rectangle)
+        for row in [0, 50, 100] {
+            model.navigate(.progress(CGFloat(row) / 100))
+            let viewport = try #require(model.longViewport)
+            #expect(viewport.top == CGFloat(row))
+            model.drag(KIKI_DRAG_BEGIN, point: viewport.pixel(CGPoint(x: viewport.canvas.minX + 10, y: viewport.canvas.minY + 10)))
+            model.drag(KIKI_DRAG_END, point: viewport.pixel(CGPoint(x: viewport.canvas.minX + 65, y: viewport.canvas.minY + 32)))
+        }
+        model.perform(.undo)
+        #expect(model.annotations?.items.count == 2)
+        model.perform(.redo)
+        #expect(model.annotations?.items.count == 3)
+        model.perform(.picker)
+        model.hover(at: CGPoint(x: 21, y: 149), display: 42)
+        #expect(model.pickerReadout?.rgb == 0x150095)
+        let output = try engine.export(session: id).render()
+        #expect(output.width == 96 && output.height == 150)
+        for y in [10, 60, 110] {
+            #expect(try rgba(output, x: 30, y: y) == [255, 59, 64, 255])
+        }
+        #expect(try rgba(output, x: 21, y: 149) == [21, 0, 149, 255])
         engine.cancel(session: id)
         #expect(throws: EngineFailure.stale) { try engine.streamProgress(session: id) }
         let image = try #require(frame.makeImage())
@@ -105,6 +139,26 @@ struct CaptureTests {
             #expect(try rgba(image, x: 21, y: y) == [21, 0, UInt8(y), 255])
             #expect(try rgba(thumb, x: 21, y: y) == [21, 0, UInt8(y), 255])
         }
+    }
+
+    @Test func longViewportMapsScaledPointsAndClampsBothNavigationControls() throws {
+        let safe = CGRect(x: 10, y: 30, width: 992, height: 624)
+        var viewport = try LongViewport(document: CGSize(width: 1600, height: 32768), safe: safe)
+        #expect(viewport.scale == 0.5 && viewport.rows == 1000)
+        #expect(safe.contains(viewport.canvas) && safe.contains(viewport.navigator))
+        #expect(!viewport.canvas.intersects(viewport.navigator))
+        viewport.move(.center(0.5))
+        #expect(viewport.top == 15884)
+        viewport.move(.scroll(-12.5))
+        #expect(viewport.top == 15909)
+        viewport.move(.progress(1.2))
+        #expect(viewport.source.maxY == 32768)
+        let pixel = CGRect(x: 1599, y: 32767, width: 1, height: 1)
+        let point = viewport.local(pixel).origin
+        #expect(viewport.canvas.contains(point))
+        #expect(viewport.pixel(point) == pixel.origin)
+        viewport.move(.center(-1))
+        #expect(viewport.top == 0)
     }
 
     @Test func floatingPreviewPrefersTheRightSideAndClampsToTheVisibleScreen() {
@@ -1238,20 +1292,21 @@ struct CaptureTests {
     }
 
     @Test func toolbarKeepsIdentityOrderDividersAndHitRectsForAllToolCombinations() throws {
-        let tools: [CaptureAction] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker]
+        let tools: [CaptureAction] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .longCapture, .picker]
         let fixed: [CaptureAction] = [.undo, .pin, .save, .copy, .cancel]
         typealias Item = CaptureToolbarLayout.Item
-        for mask in 0..<128 {
+        for mask in 0..<256 {
             var preferences = ScreenshotPreferences()
             for (index, tool) in tools.enumerated() {
                 let enabled = (mask & (1 << index)) != 0
                 if let drawing = tool.drawingTool { preferences.set(drawing, enabled: enabled) }
+                else if tool == .longCapture { preferences.longCaptureEnabled = enabled }
                 else { preferences.pickerEnabled = enabled }
             }
             let enabled = tools.enumerated().filter { (mask & (1 << $0.offset)) != 0 }.map(\.element)
             let actions = CaptureAction.toolbar(for: preferences)
             #expect(actions == enabled + fixed, "工具组合 \(mask)")
-            let separateUtilities = !enabled.filter { $0 != .picker }.isEmpty
+            let separateUtilities = enabled.contains { $0.drawingTool != nil }
             let groupGaps = separateUtilities ? 3 : 2
             let naturalWidth = CGFloat(actions.count * 35 + (actions.count - 1) * 2 + groupGaps * 7 + 12)
             for width in [CGFloat(800), naturalWidth, naturalWidth - 1, 370, 240, 160, 75, 40] {

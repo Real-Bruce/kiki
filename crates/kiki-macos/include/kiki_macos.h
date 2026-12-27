@@ -153,6 +153,8 @@ KikiStatus kiki_engine_start_stream(KikiEngine *engine, uint64_t session);
 KikiStatus kiki_engine_finish_stream(KikiEngine *engine, uint64_t session);
 KikiStatus kiki_engine_stream_progress(KikiEngine *engine, uint64_t session, KikiLongProgress *progress);
 KikiStatus kiki_engine_stream_result(KikiEngine *engine, uint64_t session, const KikiFrame **result);
+// Switch a stopped stream to a fixed full-image document. Coordinates are original pixels.
+KikiStatus kiki_engine_edit_long(KikiEngine *engine, uint64_t session, KikiCapturePreferences preferences);
 KikiStatus kiki_engine_take_desktop(KikiEngine *engine, uint64_t session, const KikiDesktop **desktop);
 size_t kiki_desktop_count(const KikiDesktop *desktop);
 KikiStatus kiki_desktop_frame(const KikiDesktop *desktop, size_t index, const KikiFrame **frame);

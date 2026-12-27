@@ -301,7 +301,20 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    15
+    16
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_edit_long(
+    engine: *mut Engine,
+    session: u64,
+    preferences: CapturePreferences,
+) -> Status {
+    ffi_status(|| {
+        // SAFETY: The caller grants exclusive access to the engine on the main thread.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        engine.edit_long(session, preferences)
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -243,7 +243,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                 model?.handleMoreToolsKey(key, isRepeat: repeatPress) == true
             }
             overlay.isEditingText = { [weak model] in model?.textDraft != nil }
-            overlay.allowsTextFocus = { [weak model] in model?.controlDisplay == frame.displayID }
+            overlay.allowsTextFocus = { [weak model, id = frame.displayID] in model?.controlDisplay == id }
             overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
                                                                         frame: frame, safeArea: safe))
             captureWindows[frame.displayID] = overlay
@@ -269,12 +269,14 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.onPin = { [weak self, weak model] image in
             guard let self, let model, editor === model, let selection = model.selection,
                   let screen = captureWindows[model.controlDisplay]?.screen,
-                  let source = frames.first(where: { $0.displayID == model.controlDisplay }) else {
+                  let source = model.frames.first(where: { $0.displayID == model.controlDisplay }) else {
                 throw EngineFailure.stale
             }
             let placement = selection.intersection(source.bounds)
             guard !placement.isEmpty else { throw EngineFailure.invalid }
-            let center = CGPoint(x: placement.midX, y: mainTop - placement.midY)
+            let center = model.longViewport == nil
+                ? CGPoint(x: placement.midX, y: mainTop - placement.midY)
+                : CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
             try pins.show(image, centeredAt: center, on: screen, outputTasks: outputTasks,
                           chooseDestination: { [weak self] parent in
                 guard let self else { return nil }
@@ -311,7 +313,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             dismissCapture()
             return
         }
-        for (id, window) in captureWindows where id != display { window.orderOut(nil) }
+        for (id, window) in captureWindows where id != display { window.close() }
+        captureWindows = [display: overlay]
         let output = selection.offsetBy(dx: -frame.bounds.minX, dy: -frame.bounds.minY)
         overlay.isOpaque = false
         overlay.backgroundColor = .clear
@@ -319,7 +322,23 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         overlay.contentView = NSHostingView(rootView: ScrollMask(output: output))
         let capture = ScrollCapture(engine: model.engine, session: model.session)
         capture.onCancel = model.onClose
-        capture.onComplete = { [weak model] image in model?.onLongComplete?(image) }
+        capture.onComplete = { [weak self, weak model, weak capture] result in
+            guard let self, let model, let capture, scrolling === capture,
+                  let image = result.makeImage() else { throw EngineFailure.stale }
+            let visible = screen.visibleFrame
+            let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
+                              width: visible.width, height: visible.height)
+            try model.openLongImage(result, preview: capture.progress?.preview, safeArea: safe)
+            closeScrolling()
+            overlay.ignoresMouseEvents = false
+            overlay.isOpaque = true
+            overlay.backgroundColor = .black
+            overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
+                                                                        frame: result, safeArea: safe))
+            model.pickerShiftChanged(NSEvent.modifierFlags.contains(.shift))
+            NSApp.activate()
+            overlay.makeKeyAndOrderFront(nil)
+        }
         let rect = CGRect(x: selection.minX, y: mainTop - selection.maxY,
                           width: selection.width, height: selection.height)
         let panelFrame = ScrollCapture.panelFrame(selection: rect, safe: screen.visibleFrame.insetBy(dx: 8, dy: 8))

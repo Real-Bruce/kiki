@@ -328,11 +328,13 @@ struct PreferencesTests {
         #expect(store.values.screenshot.includes(.mosaic))
         #expect(store.values.screenshot.mosaicSize == 18)
         #expect(!store.values.screenshot.includes(.sequence))
+        #expect(!store.values.screenshot.longCaptureEnabled)
         #expect(!store.values.screenshot.pickerEnabled)
         #expect(store.values.screenshot.sequenceSize == 28)
         #expect(!CaptureAction.toolbar(for: store.values.screenshot).contains(.sequence))
         store.update {
             $0.screenshot.set(.sequence, enabled: true)
+            $0.screenshot.longCaptureEnabled = true
             $0.screenshot.pickerEnabled = true
         }
         let slider = SettingsSizeSlider.Control(parameter: .annotation(.sequence), preferences: store)
@@ -344,11 +346,12 @@ struct PreferencesTests {
         await reopened.load()
         #expect(reopened.values.screenshot.sequenceSize == 44)
         let actions = CaptureAction.toolbar(for: reopened.values.screenshot)
-        #expect(actions == [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .picker, .undo, .pin, .save, .copy, .cancel])
+        #expect(actions == [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .longCapture, .picker, .undo, .pin, .save, .copy, .cancel])
         #expect(reopened.values.screenshot.pickerEnabled)
         reopened.resetScreenshot()
         #expect(reopened.values.screenshot.sequenceSize == 28)
         #expect(!reopened.values.screenshot.includes(.sequence))
+        #expect(!reopened.values.screenshot.longCaptureEnabled)
         #expect(!reopened.values.screenshot.pickerEnabled)
         await reopened.flush()
     }

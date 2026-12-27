@@ -24,7 +24,7 @@ struct ScrollProgress {
     var message: String {
         switch phase {
         case KIKI_STREAM_CAPTURING: return "在选区内向下滚动"
-        case KIKI_STREAM_UNMATCHED: return "无法对齐，已保留拼接部分"
+        case KIKI_STREAM_UNMATCHED: return "无法对齐，可完成并保留已拼接部分"
         case KIKI_STREAM_LIMIT: return "已达到长图上限"
         case KIKI_STREAM_FINISHED: return "已停止采集"
         default: return "采集中断，已保留拼接部分"
@@ -41,7 +41,7 @@ final class ScrollCapture: ObservableObject {
     private let engine: RustEngineClient
     private let session: UInt64
     private var task: Task<Void, Never>?
-    var onComplete: ((CaptureFrame) -> Void)?
+    var onComplete: ((CaptureFrame) throws -> Void)?
     var onCancel: (() -> Void)?
 
     init(engine: RustEngineClient, session: UInt64) {
@@ -83,7 +83,7 @@ final class ScrollCapture: ObservableObject {
             if progress.phase == KIKI_STREAM_CAPTURING {
                 try engine.finishStream(session: session)
             } else {
-                onComplete?(try engine.streamResult(session: session))
+                try onComplete?(engine.streamResult(session: session))
             }
         } catch {
             finishing = false
@@ -177,14 +177,120 @@ struct ScrollPanel: View {
 }
 
 private struct PreviewWheel: NSViewRepresentable {
+    var position: ((CGFloat) -> Void)? = nil
     let scroll: (CGFloat) -> Void
     func makeNSView(context: Context) -> WheelView { WheelView() }
-    func updateNSView(_ view: WheelView, context: Context) { view.scroll = scroll }
+    func updateNSView(_ view: WheelView, context: Context) {
+        view.position = position
+        view.scroll = scroll
+    }
 
     final class WheelView: NSView {
+        var position: ((CGFloat) -> Void)?
         var scroll: ((CGFloat) -> Void)?
+        override var isFlipped: Bool { true }
+        override func mouseDown(with event: NSEvent) { mouseDragged(with: event) }
+        override func mouseDragged(with event: NSEvent) {
+            position?(convert(event.locationInWindow, from: nil).y / max(1, bounds.height))
+        }
         override func scrollWheel(with event: NSEvent) {
             scroll?(event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24))
         }
+    }
+}
+
+// Keep fractional wheel deltas, but sample and paint the same integer rows.
+struct LongViewport {
+    enum Movement { case scroll(CGFloat), center(CGFloat), progress(CGFloat) }
+    let document: CGSize
+    let canvas: CGRect
+    let navigator: CGRect
+    let scale: CGFloat
+    let rows: CGFloat
+    private var offset: CGFloat = 0
+    var top: CGFloat { offset.rounded() }
+    var source: CGRect { CGRect(x: 0, y: top, width: document.width, height: rows) }
+
+    init(document: CGSize, safe: CGRect) throws {
+        let area = safe.insetBy(dx: 12, dy: 12)
+        let side = min(156, area.width / 3)
+        let width = area.width - side - 12
+        let height = area.height - 100
+        guard width >= 1, height >= 1, document.width > 0, document.height > 0 else {
+            throw EngineFailure.invalid
+        }
+        self.document = document
+        scale = min(1, width / document.width)
+        rows = min(document.height, floor(height / scale))
+        canvas = CGRect(x: area.minX + (width - document.width * scale) / 2, y: area.minY + 100,
+                        width: document.width * scale, height: rows * scale)
+        navigator = CGRect(x: area.maxX - side, y: canvas.minY, width: side, height: height)
+    }
+
+    mutating func move(_ movement: Movement) {
+        let maximum = document.height - rows
+        switch movement {
+        case .scroll(let delta): offset -= delta / scale
+        case .center(let fraction): offset = fraction * document.height - rows / 2
+        case .progress(let fraction): offset = fraction * maximum
+        }
+        offset = min(maximum, max(0, offset))
+    }
+
+    func pixel(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x - canvas.minX) / scale, y: (point.y - canvas.minY) / scale + top)
+    }
+
+    func local(_ rect: CGRect) -> CGRect {
+        CGRect(x: canvas.minX + rect.minX * scale, y: canvas.minY + (rect.minY - top) * scale,
+               width: rect.width * scale, height: rect.height * scale)
+    }
+}
+
+struct LongNavigator: View {
+    let viewport: LongViewport
+    let preview: CGImage?
+    let move: (LongViewport.Movement) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let document = viewport.document
+        VStack(spacing: 8) {
+            Text("\(Int(document.width)) × \(Int(document.height)) px")
+                .font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+            GeometryReader { proxy in
+                let height = proxy.size.height
+                let width = max(1, proxy.size.width - 19)
+                let scale = min(width / document.width, height / document.height)
+                let thumb = min(height, max(16, height * viewport.rows / document.height))
+                let travel = max(0, height - thumb)
+                HStack(spacing: 5) {
+                    ZStack(alignment: .top) {
+                        if let preview {
+                            Image(decorative: preview, scale: 1).resizable()
+                        }
+                        Rectangle().strokeBorder(Color.kikiAccent(scheme), lineWidth: 2)
+                            .frame(height: max(2, viewport.rows * scale))
+                            .offset(y: viewport.top * scale)
+                    }
+                    .frame(width: document.width * scale, height: document.height * scale)
+                    .frame(width: width)
+                    .overlay(PreviewWheel(position: { move(.center($0)) }, scroll: { move(.scroll($0)) }))
+                    ZStack(alignment: .top) {
+                        Capsule().fill(.secondary.opacity(0.15))
+                        Capsule().fill(.secondary).frame(height: thumb)
+                            .offset(y: travel * viewport.top / max(1, document.height - viewport.rows))
+                    }
+                    .frame(width: 7)
+                    .frame(width: 14)
+                    .overlay(PreviewWheel(position: { move(.progress(($0 * height - thumb / 2) / max(1, travel))) },
+                                          scroll: { move(.scroll($0)) }))
+                }
+            }
+        }
+        .padding(9)
+        .frame(width: viewport.navigator.width, height: viewport.navigator.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .position(x: viewport.navigator.midX, y: viewport.navigator.midY)
     }
 }

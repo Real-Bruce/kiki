@@ -79,6 +79,7 @@ pub(crate) struct Document {
     text_press: Option<TextPress>,
     text_draft: Option<TextDraft>,
     tools: u8,
+    pub(crate) fixed: bool,
 }
 
 impl Document {
@@ -93,7 +94,15 @@ impl Document {
             text_press: None,
             text_draft: None,
             tools: 0b1111,
+            fixed: false,
         })
+    }
+
+    pub(crate) fn fix_output(&mut self) -> Result<(), Status> {
+        self.selection
+            .fullscreen(desktop_rect(self.desktop.bounds)?);
+        self.fixed = true;
+        Ok(())
     }
 
     pub(crate) fn apply_preferences(
@@ -170,7 +179,8 @@ impl Document {
                 self.pen_limit = false;
                 self.editor.finish_parameter_adjustment();
                 let radius = SELECTION_HANDLE_RADIUS;
-                let resize_selection = self.selection.resize_at(point, radius).is_some();
+                let resize_selection =
+                    !self.fixed && self.selection.resize_at(point, radius).is_some();
                 let inside_selection = self
                     .selection
                     .rect
@@ -222,6 +232,9 @@ impl Document {
                     }
                 } else {
                     self.editor.selected = None;
+                    if self.fixed {
+                        return Ok(());
+                    }
                     if !move_selection {
                         self.click_target = self.target_at(x, y).map(|target| (point, target));
                     }
@@ -234,6 +247,7 @@ impl Document {
                 }
             }
             2 if self.editor.active() => self.editor.update(point),
+            2 if self.fixed => {}
             2 => {
                 if self.click_target.is_some_and(|(start, _)| start != point) {
                     self.click_target = None;
@@ -249,6 +263,7 @@ impl Document {
                 }
             }
             3 if self.editor.active() => self.editor.finish(point),
+            3 if self.fixed => {}
             3 => {
                 let click = self.click_target.take().filter(|(start, _)| {
                     let slop = (UNITS_PER_POINT / 4.0) as u32;
@@ -482,9 +497,11 @@ impl Document {
             rgb: color.unwrap_or_default(),
             present: u8::from(color.is_some()),
             selection_handle: u8::from(
-                self.selection
-                    .handle_at(point, SELECTION_HANDLE_RADIUS)
-                    .is_some(),
+                !self.fixed
+                    && self
+                        .selection
+                        .handle_at(point, SELECTION_HANDLE_RADIUS)
+                        .is_some(),
             ),
         })
     }
