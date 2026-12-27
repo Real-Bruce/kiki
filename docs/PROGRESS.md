@@ -1,6 +1,6 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 版本为 **0.16.3**（[apps/macos/VERSION](../apps/macos/VERSION)，M4.4 后的窗口选取及快捷键修复）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 开发版本为 **0.17.0**（[apps/macos/VERSION](../apps/macos/VERSION)，M5 单屏手动长截图）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 分平台发布 · 2026-12-18
 
@@ -20,7 +20,9 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-27
 
-**M5.4 静态长图编辑**　已接入默认关闭的长截图工具、完成后定位与标注、整图输出。Rust 两套各 82 项、Swift 68 项通过，含 256 种工具组合。[非界面验证](validation/macos/m5-4-editor.md)。下一步为 M5.5 上限和取消重开测试，随后构建交付 U5。
+**M5.5 上限与取消重开**　已实现精确到限停流和取消后有界等待。通过 [12 MiB 长图、分配失败与 100 轮模拟验证](validation/macos/m5-5-limits.md)，已备好 [U5 测试材料](validation/macos/u5-numbered.txt)。下一步构建固定签名的 0.17.0 开发包，交付 U5。
+
+**M5.4 静态长图编辑**　已接入默认关闭的长截图工具、完成后定位与标注、整图输出。Rust 两套各 82 项、Swift 68 项通过，含 256 种工具组合。[非界面验证](validation/macos/m5-4-editor.md)。源码 `409321e`。
 
 **M5.3 实时采集**　已接入 SCStream、后台拼接、有界帧队列、目标检查和独立预览窗口。[自动验证](validation/macos/m5-3-stream.md)通过，源码 `bc2b73a`，真实流和界面待验。
 

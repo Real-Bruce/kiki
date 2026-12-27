@@ -54,7 +54,18 @@ final class ScrollCapture: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                try engine.startStream(session: session)
+                // A cancelled stream may still be detaching its callbacks on the worker.
+                let clock = ContinuousClock()
+                let deadline = clock.now + .seconds(6)
+                while true {
+                    try Task.checkCancellation()
+                    do {
+                        try engine.startStream(session: session)
+                        break
+                    } catch EngineFailure.busy where clock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
+                }
                 while !Task.isCancelled {
                     if let latest = try engine.streamProgress(session: session) {
                         progress = latest
@@ -67,6 +78,8 @@ final class ScrollCapture: ObservableObject {
                     }
                     try await Task.sleep(for: .milliseconds(40))
                 }
+            } catch EngineFailure.tooLarge {
+                failure = "选区超过长图上限，请取消后缩小范围。"
             } catch is CancellationError {
                 return
             } catch {

@@ -131,6 +131,7 @@ struct CaptureTests {
             #expect(try rgba(output, x: 30, y: y) == [255, 59, 64, 255])
         }
         #expect(try rgba(output, x: 21, y: 149) == [21, 0, 149, 255])
+        try await checkLongOutput(model)
         engine.cancel(session: id)
         #expect(throws: EngineFailure.stale) { try engine.streamProgress(session: id) }
         let image = try #require(frame.makeImage())
@@ -138,6 +139,42 @@ struct CaptureTests {
         for y in [0, 49, 99, 100, 149] {
             #expect(try rgba(image, x: 21, y: y) == [21, 0, UInt8(y), 255])
             #expect(try rgba(thumb, x: 21, y: y) == [21, 0, UInt8(y), 255])
+        }
+    }
+
+    private func checkLongOutput(_ model: CaptureEditorModel) async throws {
+        var closed = false
+        model.onClose = { closed = true }
+        model.chooseSaveDestination = { nil }
+        model.perform(.save)
+        try await waitForOutput(model)
+        model.onPin = { _ in throw EngineFailure.failed }
+        model.perform(.pin)
+        try await waitForOutput(model)
+        #expect(!closed && model.annotations?.items.count == 3 && model.longViewport?.top == 100)
+        model.perform(.undo)
+        #expect(model.annotations?.items.count == 2)
+        model.perform(.redo)
+        var pinned: CGImage?
+        model.onPin = { pinned = $0 }
+        model.perform(.pin)
+        try await waitForOutput(model)
+        let image = try #require(pinned)
+        #expect(closed && image.width == 96 && image.height == 150)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let copy = try #require(try image.prepareOutput(to: nil))
+        let file = folder.appendingPathComponent("长图.png")
+        try copy.save(to: file.path)
+        let png = try decode(Data(contentsOf: file))
+        let jpeg = folder.appendingPathComponent("长图.jpeg")
+        _ = try image.prepareOutput(to: ScreenshotSaveDestination(url: jpeg, format: .jpeg))
+        let decoded = try decode(Data(contentsOf: jpeg))
+        #expect(png.width == 96 && png.height == 150 && decoded.width == 96 && decoded.height == 150)
+        for y in [10, 60, 110] {
+            #expect(try rgba(png, x: 30, y: y) == [255, 59, 64, 255])
+            #expect(try rgba(decoded, x: 30, y: y)[0] > 180)
         }
     }
 
@@ -1217,7 +1254,7 @@ struct CaptureTests {
         #expect(try Data(contentsOf: other) == Data(contentsOf: edited))
     }
 
-    @Test func mosaicMovementResizeAndGranularityUpdateTheRealEditor() async throws {
+    @Test(.timeLimit(.minutes(1))) func mosaicMovementResizeAndGranularityUpdateTheRealEditor() async throws {
         let engine = try RustEngineClient()
         let session = try engine.beginEditorFixture(width: 100, height: 90)
         let frames = try #require(try engine.takeDesktop(session: session))
@@ -1267,10 +1304,10 @@ struct CaptureTests {
         model.perform(.undo)
         #expect(model.mosaicSize == 8)
 
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(2))
-        while model.mosaicPreview == nil && clock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+        // A busy main actor can outlast a wall-clock polling deadline.
+        // Observe the current published value or the next completed render.
+        for await result in model.$mosaicPreview.values {
+            if result != nil { break }
         }
         let preview = try #require(model.mosaicPreview)
         #expect(preview.bounds == resized)
@@ -1291,7 +1328,7 @@ struct CaptureTests {
         #expect(model.mosaicBounds.isEmpty && model.mosaicPreview == nil)
     }
 
-    @Test func toolbarKeepsIdentityOrderDividersAndHitRectsForAllToolCombinations() throws {
+    @Test nonisolated func toolbarKeepsIdentityOrderDividersAndHitRectsForAllToolCombinations() throws {
         let tools: [CaptureAction] = [.rectangle, .arrow, .pen, .text, .mosaic, .sequence, .longCapture, .picker]
         let fixed: [CaptureAction] = [.undo, .pin, .save, .copy, .cancel]
         typealias Item = CaptureToolbarLayout.Item

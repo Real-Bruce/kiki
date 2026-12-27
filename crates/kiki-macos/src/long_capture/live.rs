@@ -116,6 +116,10 @@ pub(crate) struct Live {
 
 impl Live {
     pub fn start(region: Region) -> Result<Self, Status> {
+        let (width, height) = region.capture.size().ok_or(Status::Invalid)?;
+        if !Stitcher::fits_frame(width, height) {
+            return Err(Status::TooLarge);
+        }
         Self::spawn(move |inbox| {
             let stream = Stream::start(region, inbox)?;
             let mut capture = Capture::new(region);
@@ -125,7 +129,7 @@ impl Live {
         })
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(test, debug_assertions))]
     pub fn fixture(region: Region) -> Result<Self, Status> {
         Self::spawn(move |inbox| {
             let mut capture = Capture::new(region);
@@ -253,6 +257,9 @@ impl Capture {
                     Step::Added => {
                         gap = None;
                         self.publish(inbox, Phase::Capturing, true)?;
+                        if self.stitch.as_ref().is_some_and(Stitcher::at_limit) {
+                            return Ok(Phase::Limit);
+                        }
                     }
                     Step::Known => {
                         gap = None;
@@ -366,6 +373,90 @@ mod tests {
             }
         }
         image
+    }
+
+    #[test]
+    fn first_frame_at_height_cap_finishes_without_waiting_for_a_second_frame() {
+        let mut region = region();
+        region.capture.bottom = 32768;
+        region.output = region.capture;
+        let inbox = Inbox::default();
+        inbox.send(Image::new(region.capture).unwrap());
+        inbox.lock().finishing = true;
+        let mut capture = Capture::new(region);
+        let result = capture.record(&inbox, || true);
+        assert_eq!(result, Ok(Phase::Limit));
+        capture.complete(&inbox, result).unwrap();
+        assert_eq!(inbox.lock().result.as_ref().unwrap().height, 32768);
+        region.capture.bottom += 1;
+        assert_eq!(Live::start(region).err(), Some(Status::TooLarge));
+    }
+
+    #[test]
+    fn cancel_and_immediate_reopen_release_workers_callbacks_and_images_100_times() {
+        use crate::{desktop::Desktop, engine::Engine};
+
+        fn begin(engine: &mut Engine) -> u64 {
+            let (id, job) = engine.begin().unwrap();
+            let desktop = Desktop::new(
+                vec![Frame::new(vec![0; 32000], 80, 100, 320, 7).unwrap()],
+                None,
+            )
+            .unwrap();
+            let frozen = Arc::downgrade(&desktop.frames[0]);
+            job.complete(Ok(desktop));
+            engine.take_desktop(id).unwrap();
+            engine.enter_long(id, false).unwrap();
+            engine.select_long(id, region().screen).unwrap();
+            assert!(frozen.upgrade().is_none());
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while let Err(error) = engine.start_stream(id, Live::fixture) {
+                assert_eq!(error, Status::Busy);
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
+            }
+            id
+        }
+
+        let mut engine = Engine::default();
+        let mut previous = std::sync::Weak::<Inbox>::new();
+        for _ in 0..100 {
+            let first = begin(&mut engine);
+            assert!(previous.upgrade().is_none());
+            let cancelled = Arc::downgrade(&engine.stream(first).unwrap().inbox);
+            engine.cancel(first).unwrap();
+            if let Some(inbox) = cancelled.upgrade() {
+                inbox.send(rows(90));
+                assert!(inbox.lock().frames.is_empty());
+            }
+            let second = begin(&mut engine);
+            assert!(cancelled.upgrade().is_none());
+            assert_eq!(engine.stream(first).err(), Some(Status::Stale));
+            let live = engine.stream(second).unwrap();
+            previous = Arc::downgrade(&live.inbox);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                if live.poll().is_ok_and(|progress| progress.height == 150) {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
+            }
+            live.finish();
+            while live.running() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
+            }
+            let update = live.poll().unwrap();
+            assert_eq!(update.phase, Phase::Finished);
+            let preview = Arc::downgrade(update.thumbnail.as_ref().unwrap());
+            drop(update);
+            let image = Arc::downgrade(&live.result().unwrap());
+            engine.cancel(second).unwrap();
+            assert!(preview.upgrade().is_none() && image.upgrade().is_none());
+        }
+        drop(engine);
+        assert!(previous.upgrade().is_none());
     }
 
     #[test]

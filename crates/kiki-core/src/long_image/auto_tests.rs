@@ -213,3 +213,34 @@ fn reference_detail_keeps_a_short_selection_moving_across_blank_space() {
         .unwrap();
     assert_eq!(stitch.into_image().pixels(), expected.pixels());
 }
+
+#[test]
+fn height_and_byte_caps_are_independent_and_require_whole_rows() {
+    for (width, last) in [(96, 32768), (2048, 32768), (4096, 16384), (4097, 16380)] {
+        assert!(Stitcher::fits_frame(width, last - 1));
+        assert!(Stitcher::fits_frame(width, last));
+        assert!(!Stitcher::fits_frame(width, last + 1));
+    }
+    assert!(!Stitcher::fits_frame(u32::MAX, 1));
+    assert!(!Stitcher::fits_frame(0, 100));
+    assert!(!Stitcher::fits_frame(1, 0));
+}
+
+#[test]
+fn real_twelve_mib_document_reaches_the_exact_height_and_stays_intact() {
+    let mut stitch = Stitcher::new(numbered(0, 8192)).unwrap();
+    for top in (4096..=24576).step_by(4096) {
+        assert!(!stitch.at_limit());
+        assert_eq!(
+            stitch.accept_auto(&numbered(top, 8192)).unwrap(),
+            Step::Added
+        );
+    }
+    assert!(stitch.at_limit());
+    assert_eq!(
+        stitch.accept_auto(&numbered(24577, 8192)).unwrap(),
+        Step::Limit
+    );
+    assert_eq!(stitch.viewport(), (24576, 8192));
+    check_rows(&stitch.into_image(), 0, 32768);
+}

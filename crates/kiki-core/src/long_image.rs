@@ -128,7 +128,23 @@ fn reliable_overlap(old: &[RowKey], new: &[RowKey]) -> bool {
         .is_some()
 }
 
+fn row_limit(stride: usize) -> usize {
+    MAX_HEIGHT.min(MAX_BYTES.checked_div(stride).unwrap_or_default())
+}
+
 impl Stitcher {
+    /// Check a tightly packed BGRA frame before requesting a stream or allocating pixels.
+    pub fn fits_frame(width: u32, height: u32) -> bool {
+        height != 0
+            && width
+                .checked_mul(4)
+                .is_some_and(|stride| height as usize <= row_limit(stride as usize))
+    }
+
+    pub fn at_limit(&self) -> bool {
+        self.rows.len() >= row_limit(self.image.stride() as usize)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(image: Image) -> Result<Self, String> {
         let output = image.bounds();
@@ -143,8 +159,8 @@ impl Stitcher {
         {
             return Err("拼接参考区必须覆盖原截图选区".into());
         }
-        let (_, height) = image.bounds().size().ok_or("无效长截图尺寸")?;
-        if height as usize > MAX_HEIGHT || image.pixels().len() > MAX_BYTES {
+        let (width, height) = image.bounds().size().ok_or("无效长截图尺寸")?;
+        if !Self::fits_frame(width, height) {
             return Err("选区超过长截图像素上限".into());
         }
         let mut rows = Vec::new();
@@ -297,7 +313,7 @@ impl Stitcher {
         if new_rows >= self.output_bottom - self.output_top {
             return Ok(Step::Unmatched);
         }
-        let max_rows = MAX_HEIGHT.min(MAX_BYTES / stride);
+        let max_rows = row_limit(stride);
         if self.rows.len() + new_rows > max_rows {
             return Ok(Step::Limit);
         }

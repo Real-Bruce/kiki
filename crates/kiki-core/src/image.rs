@@ -34,6 +34,19 @@ impl Image {
     }
 
     pub fn append_rows(&mut self, rows: &[u8], capacity_limit: usize) -> Result<(), String> {
+        self.append_with(rows, capacity_limit, |pixels, additional| {
+            pixels
+                .try_reserve_exact(additional)
+                .map_err(|_| "没有足够内存追加长截图".to_owned())
+        })
+    }
+
+    fn append_with(
+        &mut self,
+        rows: &[u8],
+        capacity_limit: usize,
+        reserve: impl FnOnce(&mut Vec<u8>, usize) -> Result<(), String>,
+    ) -> Result<(), String> {
         let stride = self.stride as usize;
         if rows.len() % stride != 0 {
             return Err("追加像素未对齐".into());
@@ -59,9 +72,8 @@ impl Image {
                 .saturating_mul(2)
                 .max(length)
                 .min(capacity_limit);
-            self.pixels
-                .try_reserve_exact(capacity - self.pixels.len())
-                .map_err(|_| "没有足够内存追加长截图")?;
+            let additional = capacity - self.pixels.len();
+            reserve(&mut self.pixels, additional)?;
         }
         self.pixels.extend_from_slice(rows);
         self.bounds.bottom = bottom;
@@ -330,6 +342,33 @@ pub fn arc_pixel_area(radius: f64, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_growth_does_not_change_pixels_or_bounds_and_can_be_retried() {
+        let mut image = Image::new(PixelRect {
+            left: 0,
+            top: 0,
+            right: 8,
+            bottom: 4,
+        })
+        .unwrap();
+        image.pixels_mut().fill(37);
+        let bounds = image.bounds();
+        let result = image.append_with(&[55; 32], 512, |pixels, additional| {
+            if pixels.len() + additional > 144 {
+                return Err("模拟分配预算不足".into());
+            }
+            pixels
+                .try_reserve_exact(additional)
+                .map_err(|e| e.to_string())
+        });
+        assert_eq!(result, Err("模拟分配预算不足".to_string()));
+        assert_eq!(image.bounds(), bounds);
+        assert_eq!(image.pixels(), &[37; 128]);
+        image.append_rows(&[55; 32], 512).unwrap();
+        assert_eq!(image.bounds().bottom, 5);
+        assert_eq!(&image.pixels()[128..], &[55; 32]);
+    }
+
     #[test]
     fn mosaic_grid_is_stable_when_cropped_and_overlaps_read_only_the_frozen_source() {
         let bounds = PixelRect {
