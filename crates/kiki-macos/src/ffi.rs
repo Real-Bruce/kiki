@@ -2,11 +2,13 @@ use crate::annotations::{Annotation, Annotations, Vertex, rgb};
 use crate::desktop::{Desktop, Frame, RenderLayout, logical_rect};
 use crate::document::{CapturePreferences, MAX_TEXT_UTF16, PickSample};
 use crate::engine::{Engine, Status};
+use crate::long_capture::LongSetup;
 use crate::platform::{
     capture,
     hotkey::{Callback, Registration, Shortcut},
     output::{self, EncodedImage, Export},
 };
+use crate::window_targets::PointRect;
 use kiki_core::config::OutputFormat;
 use kiki_core::geometry::PixelRect;
 use objc2_core_foundation::CFRetained;
@@ -299,7 +301,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    13
+    14
 }
 
 #[unsafe(no_mangle)]
@@ -406,6 +408,86 @@ unsafe extern "C" fn kiki_engine_cancel(engine: *mut Engine, session: u64) -> St
         unsafe { engine.as_mut() }
             .ok_or(Status::Invalid)?
             .cancel(session)
+    })
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct LongSetupView {
+    selection: SelectionView,
+    phase: u32,
+    display_id: u32,
+    width: u32,
+    height: u32,
+    capture_height: u32,
+}
+
+impl LongSetupView {
+    fn from_setup(setup: &LongSetup) -> Result<Self, Status> {
+        let (phase, region) = match setup {
+            LongSetup::SelectOutput { .. } => return Ok(Self::default()),
+            LongSetup::SelectReference { region, .. } => (1, region),
+            LongSetup::Ready(region) => (2, region),
+        };
+        let (width, height) = region.output.size().ok_or(Status::Invalid)?;
+        let (_, capture_height) = region.capture.size().ok_or(Status::Invalid)?;
+        Ok(Self {
+            selection: region.selection.into(),
+            phase,
+            display_id: region.display_id,
+            width,
+            height,
+            capture_height,
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_enter_long(
+    engine: *mut Engine,
+    session: u64,
+    reference: u8,
+    setup: *mut LongSetupView,
+) -> Status {
+    ffi_status(|| {
+        if reference > 1 {
+            return Err(Status::Invalid);
+        }
+        if setup.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller grants exclusive main-thread access to the live engine.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let view = LongSetupView::from_setup(engine.enter_long(session, reference != 0)?)?;
+        // SAFETY: The non-null output points to separate storage for one setup result.
+        unsafe { setup.write(view) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_select_long(
+    engine: *mut Engine,
+    session: u64,
+    rect: SelectionView,
+    setup: *mut LongSetupView,
+) -> Status {
+    ffi_status(|| {
+        if setup.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller grants exclusive main-thread access to the live engine.
+        let engine = unsafe { engine.as_mut() }.ok_or(Status::Invalid)?;
+        let points = PointRect {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
+        let view = LongSetupView::from_setup(engine.select_long(session, points)?)?;
+        // SAFETY: The non-null output points to separate storage for one setup result.
+        unsafe { setup.write(view) };
+        Ok(())
     })
 }
 

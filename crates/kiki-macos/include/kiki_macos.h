@@ -46,6 +46,12 @@ typedef struct KikiSelection {
     double left, top, right, bottom;
 } KikiSelection;
 
+enum { KIKI_LONG_SELECT_OUTPUT = 0, KIKI_LONG_SELECT_REFERENCE = 1, KIKI_LONG_READY = 2 };
+typedef struct KikiLongSetup {
+    KikiSelection selection; // Original output in Quartz points.
+    uint32_t phase, display_id, width, height, capture_height; // Native pixels.
+} KikiLongSetup;
+
 // Position in Quartz points, pixel scale on each axis, and exported pixel dimensions.
 typedef struct KikiRenderLayout {
     double x, y, sx, sy;
@@ -129,6 +135,12 @@ KikiStatus kiki_engine_set_shortcut(KikiEngine *engine, KikiShortcut shortcut,
     KikiHotkeyCallback on_hotkey);
 KikiStatus kiki_engine_begin_capture(KikiEngine *engine, uint64_t *session);
 KikiStatus kiki_engine_cancel(KikiEngine *engine, uint64_t session);
+// Entry consumes the ordinary editor even when the output needs reselection.
+// Subsequent rectangles select the output or its reference according to phase.
+KikiStatus kiki_engine_enter_long(KikiEngine *engine, uint64_t session, uint8_t reference,
+    KikiLongSetup *setup);
+KikiStatus kiki_engine_select_long(KikiEngine *engine, uint64_t session, KikiSelection rect,
+    KikiLongSetup *setup);
 KikiStatus kiki_engine_take_desktop(KikiEngine *engine, uint64_t session, const KikiDesktop **desktop);
 size_t kiki_desktop_count(const KikiDesktop *desktop);
 KikiStatus kiki_desktop_frame(const KikiDesktop *desktop, size_t index, const KikiFrame **frame);

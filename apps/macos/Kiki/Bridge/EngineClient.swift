@@ -200,7 +200,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 13, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 14, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -250,6 +250,19 @@ final class RustEngineClient: EngineClient {
     }
 
     func cancel(session: UInt64) { _ = kiki_engine_cancel(handle, session) }
+
+    func enterLongCapture(session: UInt64, reference: Bool) throws -> KikiLongSetup {
+        var setup = KikiLongSetup()
+        try EngineFailure.check(kiki_engine_enter_long(handle, session, reference ? 1 : 0, &setup))
+        return setup
+    }
+
+    func selectLongRegion(session: UInt64, rect: CGRect) throws -> KikiLongSetup {
+        let area = KikiSelection(left: rect.minX, top: rect.minY, right: rect.maxX, bottom: rect.maxY)
+        var setup = KikiLongSetup()
+        try EngineFailure.check(kiki_engine_select_long(handle, session, area, &setup))
+        return setup
+    }
 
     func attachDisplay(session: UInt64, id: UInt32, size: CGSize) throws {
         try EngineFailure.check(kiki_engine_attach_display(handle, session, id, size.width, size.height))
@@ -395,7 +408,7 @@ final class RustEngineClient: EngineClient {
     #endif
 }
 
-private extension KikiSelection {
+extension KikiSelection {
     var bounds: CGRect? {
         guard right > left, bottom > top else { return nil }
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)

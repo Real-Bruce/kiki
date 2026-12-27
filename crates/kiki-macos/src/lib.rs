@@ -5,5 +5,6 @@ mod desktop;
 mod document;
 mod engine;
 mod ffi;
+mod long_capture;
 mod platform;
 mod window_targets;

@@ -20,7 +20,9 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-27
 
-**M5.1 长截图离线帧匹配**　已实现无方向输入的接缝匹配和回滚识别。默认与全特性 Rust 各 75 项、Release 长截图专项 16 项、Windows 目标类型检查及严格 Clippy 通过。[离线验证](validation/macos/m5-1-offline.md)。下一项为 M5.2 状态转换。长截图入口待 M5 完整接入后开放。
+**M5.2 长截图状态转换**　已完成 Swift 与 Rust 的入口状态、单屏重选及 Shift 参考框校验。进入即丢弃普通文档和草稿，取消及首帧失败不恢复。[非界面验证](validation/macos/m5-2-setup.md)。下一项为 M5.3 实时采集。工具条入口待 M5 完整接入后开放。
+
+**M5.1 长截图离线帧匹配**　已实现无方向输入的接缝匹配和回滚识别。默认与全特性 Rust 各 75 项、Release 长截图专项 16 项、Windows 目标类型检查及严格 Clippy 通过。[离线验证](validation/macos/m5-1-offline.md)，实现提交 `d4b1d8e`。
 
 **U0-4a 单键截图**　按反馈移除功能键菜单，保留原录入方式。允许单独注册和读取 F1–F12，普通按键仍需组合。[0.16.3 (238) 自动验证及构建通过](validation/macos/u0-4a-d5e5b67-238-dev.md)，源码 `d5e5b67`，待用户亲测。
 

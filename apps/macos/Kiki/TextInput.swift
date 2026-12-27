@@ -95,6 +95,15 @@ final class CaptureTextView: NSTextView {
     override var undoManager: UndoManager? { draftUndo }
     var resolvedText: String? { hasMarkedText() ? nil : string }
 
+    func discardDraft() {
+        onReady = nil
+        onCancel = nil
+        onFinish = nil
+        if hasMarkedText() { unmarkText() }
+        string = ""
+        draftUndo.removeAllActions()
+    }
+
     func setAnnotationStyle(size: CGFloat, rgb: UInt32) {
         guard size > 0 else { return }
         let font = NSFont.systemFont(ofSize: size)

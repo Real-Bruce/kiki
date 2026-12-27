@@ -371,6 +371,7 @@ struct PickerReadout: Equatable {
 
 @MainActor
 final class CaptureEditorModel: ObservableObject {
+    @Published private(set) var longSetup: KikiLongSetup?
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
     @Published private(set) var annotations: CaptureAnnotations?
@@ -475,8 +476,41 @@ final class CaptureEditorModel: ObservableObject {
         controlDisplay = initialDisplay
     }
 
+    // No toolbar entry until live capture and static long-image editing are ready.
+    func enterLongCapture(reference: Bool) throws {
+        guard !busy, longSetup == nil else { throw EngineFailure.busy }
+        let setup = try engine.enterLongCapture(session: session, reference: reference)
+        textDraft = nil
+        textInput?.discardDraft()
+        textInput = nil
+        annotations = nil
+        mosaicTask?.cancel()
+        pendingMosaic = nil
+        mosaicKey = nil
+        mosaicPreview = nil
+        pickerPress = nil
+        pickerReadout = nil
+        pickerNotice = nil
+        windowPreview = nil
+        moreTools = nil
+        moveSelection = false
+        outputMessage = nil
+        applyLongSetup(setup)
+    }
+
+    func selectLongRegion(_ rect: CGRect) throws {
+        guard longSetup != nil else { throw EngineFailure.stale }
+        applyLongSetup(try engine.selectLongRegion(session: session, rect: rect))
+    }
+
+    private func applyLongSetup(_ setup: KikiLongSetup) {
+        longSetup = setup
+        selection = setup.selection.bounds
+        if selection != nil { controlDisplay = setup.display_id }
+    }
+
     func drag(_ phase: Int, point: CGPoint) {
-        guard !busy else { return }
+        guard !busy, longSetup == nil else { return }
         if handlePickerGesture(phase, at: point) { return }
         if textDraft != nil {
             guard phase == KIKI_DRAG_BEGIN, finishTextEditing() else { return }
@@ -515,7 +549,7 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func hover(at point: CGPoint?, display: UInt32) {
-        guard !busy, moreTools == nil, flags & KIKI_DRAG_ACTIVE == 0 else { return }
+        guard !busy, longSetup == nil, moreTools == nil, flags & KIKI_DRAG_ACTIVE == 0 else { return }
         if hasPickerTool, selection != nil {
             if let point {
                 let sample = try? engine.pickSample(session: session, at: point)
@@ -767,14 +801,14 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func isToolbarActionEnabled(_ action: CaptureAction) -> Bool {
-        !busy && (action != .undo || textDraft != nil || flags & KIKI_CAN_UNDO != 0)
+        !busy && longSetup == nil && (action != .undo || textDraft != nil || flags & KIKI_CAN_UNDO != 0)
     }
 
     func isToolSelected(_ action: CaptureAction) -> Bool { flags & action.toolFlag != 0 }
 
     func toggleMoreTools(_ actions: [CaptureAction]) {
         if dismissMoreTools() { return }
-        guard !busy, selection != nil, flags & KIKI_DRAG_ACTIVE == 0, finishTextEditing() else { return }
+        guard !busy, longSetup == nil, selection != nil, flags & KIKI_DRAG_ACTIVE == 0, finishTextEditing() else { return }
         let available = actions.filter { toolbarActions.contains($0) && CaptureAction.toolbarTools.contains($0) }
         moreTools = CaptureOverflowMenu(actions: available, selected: available.first(where: isToolSelected))
         pickerReadout = nil
@@ -806,6 +840,10 @@ final class CaptureEditorModel: ObservableObject {
     func perform(_ action: CaptureAction, display: UInt32? = nil) {
         guard !busy else { return }
         dismissMoreTools()
+        if longSetup != nil {
+            if action == .cancel { onClose?() }
+            return
+        }
         if action == .cancel {
             if !cancelGesture() { onClose?() }
             return

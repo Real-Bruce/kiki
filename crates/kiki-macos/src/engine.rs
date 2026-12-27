@@ -1,5 +1,7 @@
 use crate::desktop::Desktop;
 use crate::document::Document;
+use crate::long_capture::LongSetup;
+use crate::window_targets::PointRect;
 use kiki_core::session::{SessionGate, SessionId};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -52,6 +54,7 @@ pub(crate) struct Engine {
     active: Option<SessionId>,
     job: Option<Arc<Job>>,
     edit: Option<Document>,
+    long: Option<LongSetup>,
     pub(crate) hotkey: Option<crate::platform::hotkey::Registration>,
 }
 
@@ -92,6 +95,7 @@ impl Engine {
         self.gate.cancel();
         self.active = None;
         self.edit = None;
+        self.long = None;
         Ok(())
     }
 
@@ -116,6 +120,30 @@ impl Engine {
         }
         self.edit = Some(document);
         Ok(desktop)
+    }
+
+    pub(crate) fn enter_long(
+        &mut self,
+        session: u64,
+        reference: bool,
+    ) -> Result<&LongSetup, Status> {
+        self.session(session)?;
+        let document = self.edit.take().ok_or(Status::Stale)?;
+        let (desktop, selection) = document.into_long_selection();
+        Ok(self
+            .long
+            .insert(LongSetup::new(desktop, selection, reference)))
+    }
+
+    pub(crate) fn select_long(
+        &mut self,
+        session: u64,
+        rect: PointRect,
+    ) -> Result<&LongSetup, Status> {
+        self.session(session)?;
+        let setup = self.long.as_mut().ok_or(Status::Stale)?;
+        setup.select(rect)?;
+        Ok(setup)
     }
 
     pub(crate) fn document(&mut self, session: u64) -> Result<&mut Document, Status> {
@@ -173,6 +201,31 @@ mod tests {
             42
         );
         assert_eq!(engine.take_desktop(second).err(), Some(Status::Stale));
+    }
+
+    #[test]
+    fn failed_first_frame_cannot_restore_editor_or_retain_the_frozen_desktop() {
+        use kiki_core::{image::Image, long_image::Stitcher};
+
+        let mut engine = Engine::default();
+        let (id, job) = engine.begin().unwrap();
+        let height = 32_769;
+        let frame = Frame::new(vec![0; height as usize * 4], 1, height, 4, 42).unwrap();
+        job.complete(Desktop::new(vec![frame], None));
+        let desktop = engine.take_desktop(id).unwrap();
+        let weak = Arc::downgrade(&desktop);
+        drop(desktop);
+        engine.document(id).unwrap().command(5, 42).unwrap();
+        let LongSetup::Ready(region) = engine.enter_long(id, false).unwrap() else {
+            panic!("expected a single-display selection");
+        };
+        let first = Image::new(region.capture).unwrap();
+        assert!(Stitcher::with_output(first, region.output).is_err());
+        assert!(weak.upgrade().is_none());
+        assert_eq!(engine.document(id).err(), Some(Status::Stale));
+        assert_eq!(engine.enter_long(id, false).err(), Some(Status::Stale));
+        engine.cancel(id).unwrap();
+        assert!(engine.begin().is_ok());
     }
 
     #[test]

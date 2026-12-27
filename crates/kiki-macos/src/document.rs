@@ -437,6 +437,12 @@ impl Document {
         })
     }
 
+    // Consuming the document drops the editor, both history stacks and any
+    // active gesture or draft before the long capture validates its area.
+    pub(crate) fn into_long_selection(self) -> (Arc<Desktop>, Option<PixelRect>) {
+        (self.desktop, self.selection.rect)
+    }
+
     pub(crate) fn selection(&self) -> Option<PixelRect> {
         self.selection.rect
     }

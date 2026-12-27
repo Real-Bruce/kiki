@@ -69,6 +69,74 @@ struct CaptureTests {
         }
     }
 
+    @Test func longCaptureDropsDraftAndHistoryBeforeCrossDisplayReselection() throws {
+        let (model, input) = try liveTextEditor("已有文字")
+        model.perform(.arrow)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 20, y: 20))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 70, y: 80))
+        try #require(model.annotations?.items.count == 2)
+        model.perform(.undo)
+        model.perform(.text)
+        let point = CGPoint(x: 40, y: 45)
+        model.drag(KIKI_DRAG_BEGIN, point: point)
+        model.drag(KIKI_DRAG_END, point: point)
+        let draft = try #require(model.textDraft)
+        model.connectTextInput(input, draftID: draft.id)
+        input.string = "未提交的草稿"
+        input.undoManager?.registerUndo(withTarget: input) { view in view.string = "旧内容" }
+        try #require(model.flags & KIKI_CAN_UNDO != 0 && input.undoManager?.canUndo == true)
+
+        try model.enterLongCapture(reference: true)
+        #expect(model.longSetup?.phase == UInt32(KIKI_LONG_SELECT_OUTPUT))
+        #expect(model.selection == nil && model.annotations == nil && model.textDraft == nil)
+        #expect(input.string.isEmpty && input.undoManager?.canUndo == false)
+        #expect(throws: EngineFailure.stale) { try model.engine.edit(session: model.session, action: KIKI_UNDO) }
+        #expect(throws: EngineFailure.stale) { try model.engine.edit(session: model.session, action: KIKI_REDO) }
+        #expect(throws: EngineFailure.stale) { try model.engine.export(session: model.session) }
+        try model.selectLongRegion(CGRect(x: -10, y: 10, width: 40, height: 20))
+        #expect(model.longSetup?.phase == UInt32(KIKI_LONG_SELECT_OUTPUT))
+        let output = CGRect(x: 10, y: 30, width: 60, height: 30)
+        try model.selectLongRegion(output)
+        #expect(model.longSetup?.phase == UInt32(KIKI_LONG_SELECT_REFERENCE) && model.selection == output)
+        try model.selectLongRegion(CGRect(x: 15, y: 5, width: 70, height: 80))
+        #expect(model.longSetup?.phase == UInt32(KIKI_LONG_SELECT_REFERENCE) && model.selection == output)
+        try model.selectLongRegion(CGRect(x: 5, y: 5, width: 80, height: 80))
+        let setup = try #require(model.longSetup)
+        #expect(setup.phase == UInt32(KIKI_LONG_READY) && setup.display_id == 42)
+        #expect(setup.width == 120 && setup.height == 60 && setup.capture_height == 160)
+        #expect(model.selection == output && model.controlDisplay == 42)
+        #expect(throws: EngineFailure.busy) { try model.selectLongRegion(output) }
+        #expect(throws: EngineFailure.busy) { try model.enterLongCapture(reference: false) }
+    }
+
+    @Test func cancelLongCaptureReopensOrdinaryEditorAndRejectsLateSelection() throws {
+        let engine = try RustEngineClient()
+        let id = try engine.beginEditorFixture()
+        let frames = try #require(try engine.takeDesktop(session: id))
+        let model = CaptureEditorModel(engine: engine, session: id, frames: frames,
+                                       initialDisplay: 42, outputTasks: OutputTasks())
+        model.perform(.fullScreen)
+        model.perform(.arrow)
+        model.drag(KIKI_DRAG_BEGIN, point: CGPoint(x: 10, y: 10))
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 50, y: 35))
+        try #require(model.annotations?.items.count == 1)
+        try model.enterLongCapture(reference: false)
+        #expect(model.longSetup?.phase == UInt32(KIKI_LONG_READY) && model.longSetup?.capture_height == 48)
+        #expect(model.annotations == nil && !model.isToolbarActionEnabled(.undo))
+        model.onClose = { engine.cancel(session: id) }
+        model.perform(.cancel)
+        let next = try engine.beginMixedFixture()
+        _ = try engine.takeDesktop(session: next)
+        #expect(throws: EngineFailure.stale) {
+            try model.selectLongRegion(CGRect(x: 0, y: 0, width: 30, height: 30))
+        }
+        try drag(engine, next, from: CGPoint(x: -80, y: 10), to: CGPoint(x: 80, y: 90))
+        try engine.edit(session: next, action: KIKI_REDO)
+        let fresh = try engine.annotations(session: next)
+        #expect(fresh.items.isEmpty && fresh.flags & KIKI_CAN_UNDO == 0)
+        #expect(fresh.layout.width == 320 && fresh.layout.height == 160)
+    }
+
     @Test func realABICancelSuppressesFrameAndOldSession() throws {
         let engine = try RustEngineClient()
         let first = try engine.beginFixture(label: "旧")

@@ -115,7 +115,7 @@ impl Frame {
         )
     }
 
-    fn pixels(&self, rect: PointRect) -> PixelRect {
+    pub(crate) fn pixels(&self, rect: PointRect) -> PixelRect {
         let (sx, sy) = self.scales();
         let x = |point: f64| {
             ((point - self.bounds.left) * sx)
