@@ -141,6 +141,18 @@ KikiStatus kiki_engine_enter_long(KikiEngine *engine, uint64_t session, uint8_t 
     KikiLongSetup *setup);
 KikiStatus kiki_engine_select_long(KikiEngine *engine, uint64_t session, KikiSelection rect,
     KikiLongSetup *setup);
+enum { KIKI_STREAM_CAPTURING = 1, KIKI_STREAM_UNMATCHED = 2, KIKI_STREAM_LOST = 3,
+       KIKI_STREAM_LIMIT = 4, KIKI_STREAM_FINISHED = 5 };
+typedef struct KikiLongProgress {
+    uint32_t phase, width, height, top, visible;
+    const KikiFrame *thumbnail;
+} KikiLongProgress;
+// Start and finish are asynchronous. Progress returns KIKI_PENDING between updates.
+// Release each non-null thumbnail and result exactly once with kiki_frame_release.
+KikiStatus kiki_engine_start_stream(KikiEngine *engine, uint64_t session);
+KikiStatus kiki_engine_finish_stream(KikiEngine *engine, uint64_t session);
+KikiStatus kiki_engine_stream_progress(KikiEngine *engine, uint64_t session, KikiLongProgress *progress);
+KikiStatus kiki_engine_stream_result(KikiEngine *engine, uint64_t session, const KikiFrame **result);
 KikiStatus kiki_engine_take_desktop(KikiEngine *engine, uint64_t session, const KikiDesktop **desktop);
 size_t kiki_desktop_count(const KikiDesktop *desktop);
 KikiStatus kiki_desktop_frame(const KikiDesktop *desktop, size_t index, const KikiFrame **frame);
@@ -200,6 +212,7 @@ KikiStatus kiki_encoded_image_publish(const KikiEncodedImage *image);
 
 // Debug builds only. The byte slice is borrowed for the duration of the call.
 #ifdef KIKI_DEBUG
+KikiStatus kiki_engine_begin_stream_fixture(KikiEngine *engine, uint64_t session);
 KikiStatus kiki_engine_begin_fixture(KikiEngine *engine, const uint8_t *label,
     size_t label_length, uint64_t *session);
 KikiStatus kiki_engine_begin_editor_fixture(KikiEngine *engine, uint32_t width, uint32_t height,

@@ -2,7 +2,8 @@ kiki macOS third-party notices
 
 objc2 0.6.4, block2 0.6.2, objc2-encode 4.1.0
 objc2-foundation, objc2-core-foundation, objc2-core-graphics,
-objc2-io-surface, objc2-screen-capture-kit 0.3.2
+objc2-core-media, objc2-core-video, objc2-io-surface, objc2-screen-capture-kit 0.3.2
+dispatch2 0.3.1
 Mads Marquart and the objc2 contributors
 https://github.com/madsmtm/objc2/blob/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md
 

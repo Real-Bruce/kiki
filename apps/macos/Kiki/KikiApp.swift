@@ -49,6 +49,8 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var captureWindows: [UInt32: FreezeWindow] = [:]
     private var editor: CaptureEditorModel?
+    private var scrollPanel: FreezeWindow?
+    private var scrolling: ScrollCapture?
     private var isOutputRunning = false
     private var captureTask: Task<Void, Never>?
     private var previousApp: NSRunningApplication?
@@ -247,6 +249,10 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             captureWindows[frame.displayID] = overlay
         }
 
+        model.onLongReady = { [weak self, weak model] selection, display in
+            guard let self, let model else { return }
+            beginScrolling(model, selection: selection, display: display, mainTop: mainTop)
+        }
         model.onBusyChange = { [weak self] in self?.isOutputRunning = $0 }
         model.onClose = { [weak self, weak model] in
             guard let self, let model, editor === model else { return }
@@ -299,6 +305,49 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         model.hover(at: CGPoint(x: initialPointer.x, y: mainTop - initialPointer.y), display: initialDisplay)
     }
 
+    private func beginScrolling(_ model: CaptureEditorModel, selection: CGRect, display: UInt32, mainTop: CGFloat) {
+        guard editor === model, let overlay = captureWindows[display], let screen = overlay.screen,
+              let frame = model.frames.first(where: { $0.displayID == display }) else {
+            dismissCapture()
+            return
+        }
+        for (id, window) in captureWindows where id != display { window.orderOut(nil) }
+        let output = selection.offsetBy(dx: -frame.bounds.minX, dy: -frame.bounds.minY)
+        overlay.isOpaque = false
+        overlay.backgroundColor = .clear
+        overlay.ignoresMouseEvents = true
+        overlay.contentView = NSHostingView(rootView: ScrollMask(output: output))
+        let capture = ScrollCapture(engine: model.engine, session: model.session)
+        capture.onCancel = model.onClose
+        capture.onComplete = { [weak model] image in model?.onLongComplete?(image) }
+        let rect = CGRect(x: selection.minX, y: mainTop - selection.maxY,
+                          width: selection.width, height: selection.height)
+        let panelFrame = ScrollCapture.panelFrame(selection: rect, safe: screen.visibleFrame.insetBy(dx: 8, dy: 8))
+        let panel = FreezeWindow(contentRect: panelFrame, styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.level = .screenSaver
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.contentView = NSHostingView(rootView: ScrollPanel(capture: capture))
+        panel.onAction = { [weak capture] action in
+            if action == .cancel { capture?.onCancel?() }
+            if action == .copy { capture?.finish() }
+        }
+        scrollPanel = panel
+        scrolling = capture
+        panel.makeKeyAndOrderFront(nil)
+        capture.start()
+    }
+
+    private func closeScrolling() {
+        scrolling?.invalidate()
+        scrolling = nil
+        scrollPanel?.close()
+        scrollPanel = nil
+    }
+
     private func chooseSaveDestination(for parent: NSWindow, defaultFormat: ScreenshotFormat) async
         -> ScreenshotSaveDestination? {
         parent.makeKeyAndOrderFront(nil)
@@ -332,6 +381,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
 
     private func dismissCapture(restoreFocus: Bool = true) {
         captureTask?.cancel()
+        closeScrolling()
         editor?.invalidate()
         editor = nil
         state.cancel()

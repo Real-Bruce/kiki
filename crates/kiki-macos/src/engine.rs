@@ -1,6 +1,6 @@
 use crate::desktop::Desktop;
 use crate::document::Document;
-use crate::long_capture::LongSetup;
+use crate::long_capture::{LongSetup, Region, live::Live};
 use crate::window_targets::PointRect;
 use kiki_core::session::{SessionGate, SessionId};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -55,6 +55,7 @@ pub(crate) struct Engine {
     job: Option<Arc<Job>>,
     edit: Option<Document>,
     long: Option<LongSetup>,
+    live: Option<Live>,
     pub(crate) hotkey: Option<crate::platform::hotkey::Registration>,
 }
 
@@ -96,6 +97,9 @@ impl Engine {
         self.active = None;
         self.edit = None;
         self.long = None;
+        if let Some(live) = &self.live {
+            live.cancel();
+        }
         Ok(())
     }
 
@@ -144,6 +148,32 @@ impl Engine {
         let setup = self.long.as_mut().ok_or(Status::Stale)?;
         setup.select(rect)?;
         Ok(setup)
+    }
+
+    pub(crate) fn start_stream(
+        &mut self,
+        session: u64,
+        start: fn(Region) -> Result<Live, Status>,
+    ) -> Result<(), Status> {
+        self.session(session)?;
+        if self.live.as_ref().is_some_and(Live::running) {
+            return Err(Status::Busy);
+        }
+        let Some(LongSetup::Ready(region)) = self.long.as_ref() else {
+            return Err(Status::Invalid);
+        };
+        let live = start(*region)?;
+        self.long = None;
+        self.live = Some(live);
+        Ok(())
+    }
+
+    pub(crate) fn stream(&self, session: u64) -> Result<&Live, Status> {
+        self.session(session)?;
+        self.live
+            .as_ref()
+            .filter(|live| !live.cancelled())
+            .ok_or(Status::Stale)
     }
 
     pub(crate) fn document(&mut self, session: u64) -> Result<&mut Document, Status> {

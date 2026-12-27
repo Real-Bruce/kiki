@@ -301,7 +301,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    14
+    15
 }
 
 #[unsafe(no_mangle)]
@@ -326,7 +326,7 @@ extern "C" fn kiki_engine_create() -> *mut Engine {
 unsafe extern "C" fn kiki_engine_destroy(engine: *mut Engine) {
     if !engine.is_null() {
         // SAFETY: The caller transfers the unique live allocation from kiki_engine_create.
-        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(engine) }));
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(engine) })));
     }
 }
 
@@ -408,6 +408,99 @@ unsafe extern "C" fn kiki_engine_cancel(engine: *mut Engine, session: u64) -> St
         unsafe { engine.as_mut() }
             .ok_or(Status::Invalid)?
             .cancel(session)
+    })
+}
+
+#[repr(C)]
+struct LongProgress {
+    phase: u32,
+    width: u32,
+    height: u32,
+    top: u32,
+    visible: u32,
+    thumbnail: *const Frame,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_start_stream(engine: *mut Engine, session: u64) -> Status {
+    ffi_status(|| {
+        // SAFETY: The main-thread caller keeps the engine exclusively borrowed.
+        unsafe { engine.as_mut() }
+            .ok_or(Status::Invalid)?
+            .start_stream(session, crate::long_capture::live::Live::start)
+    })
+}
+
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_begin_stream_fixture(engine: *mut Engine, session: u64) -> Status {
+    ffi_status(|| {
+        // SAFETY: The test supplies a live engine on its main thread.
+        unsafe { engine.as_mut() }
+            .ok_or(Status::Invalid)?
+            .start_stream(session, crate::long_capture::live::Live::fixture)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_finish_stream(engine: *mut Engine, session: u64) -> Status {
+    ffi_status(|| {
+        // SAFETY: Serialized main-thread call with a live engine.
+        let live = unsafe { engine.as_ref() }
+            .ok_or(Status::Invalid)?
+            .stream(session)?;
+        live.finish();
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_stream_progress(
+    engine: *mut Engine,
+    session: u64,
+    progress: *mut LongProgress,
+) -> Status {
+    ffi_status(|| {
+        if progress.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: The caller keeps the engine alive during the call.
+        let update = unsafe { engine.as_ref() }
+            .ok_or(Status::Invalid)?
+            .stream(session)?
+            .poll()?;
+        let view = LongProgress {
+            phase: update.phase as u32,
+            width: update.width,
+            height: update.height,
+            top: update.top,
+            visible: update.visible,
+            thumbnail: update.thumbnail.map_or(ptr::null(), Arc::into_raw),
+        };
+        // SAFETY: The caller grants writable storage and accepts one owned thumbnail.
+        unsafe { progress.write(view) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn kiki_engine_stream_result(
+    engine: *mut Engine,
+    session: u64,
+    result: *mut *const Frame,
+) -> Status {
+    ffi_status(|| {
+        if result.is_null() {
+            return Err(Status::Invalid);
+        }
+        // SAFETY: Serialized read of an engine kept alive by the caller.
+        let image = unsafe { engine.as_ref() }
+            .ok_or(Status::Invalid)?
+            .stream(session)?
+            .result()?;
+        // SAFETY: The caller grants writable storage and accepts one owned image handle.
+        unsafe { result.write(Arc::into_raw(image)) };
+        Ok(())
     })
 }
 

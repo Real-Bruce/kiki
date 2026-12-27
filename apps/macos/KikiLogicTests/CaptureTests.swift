@@ -69,6 +69,53 @@ struct CaptureTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1))) func streamPreviewAndFinishedImageOwnIndependentPixels() async throws {
+        let engine = try RustEngineClient()
+        let id = try engine.beginEditorFixture(width: 96, height: 100)
+        _ = try engine.takeDesktop(session: id)
+        try engine.edit(session: id, action: KIKI_FULL_SCREEN, display: 42)
+        _ = try engine.enterLongCapture(session: id, reference: false)
+        try engine.beginStreamFixture(session: id)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        var last: ScrollProgress?
+        while clock.now < deadline {
+            if let next = try engine.streamProgress(session: id) {
+                last = next
+                if next.height == 150 { break }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let preview = try #require(last)
+        #expect(preview.phase == KIKI_STREAM_CAPTURING && preview.width == 96)
+        #expect(preview.height == 150 && preview.top == 50 && preview.visible == 100)
+        try engine.finishStream(session: id)
+        var phase = preview.phase
+        while clock.now < deadline && phase == KIKI_STREAM_CAPTURING {
+            if let next = try engine.streamProgress(session: id) { phase = next.phase }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(phase == KIKI_STREAM_FINISHED)
+        let frame = try engine.streamResult(session: id)
+        engine.cancel(session: id)
+        #expect(throws: EngineFailure.stale) { try engine.streamProgress(session: id) }
+        let image = try #require(frame.makeImage())
+        let thumb = try #require(preview.preview)
+        for y in [0, 49, 99, 100, 149] {
+            #expect(try rgba(image, x: 21, y: y) == [21, 0, UInt8(y), 255])
+            #expect(try rgba(thumb, x: 21, y: y) == [21, 0, UInt8(y), 255])
+        }
+    }
+
+    @Test func floatingPreviewPrefersTheRightSideAndClampsToTheVisibleScreen() {
+        let safe = CGRect(x: -1200, y: 40, width: 1100, height: 760)
+        let selection = CGRect(x: -1150, y: 700, width: 400, height: 80)
+        let first = ScrollCapture.panelFrame(selection: selection, safe: safe)
+        #expect(first.minX > selection.maxX && safe.contains(first))
+        let large = ScrollCapture.panelFrame(selection: safe, safe: safe)
+        #expect(large.maxX == safe.maxX && safe.contains(large))
+    }
+
     @Test func longCaptureDropsDraftAndHistoryBeforeCrossDisplayReselection() throws {
         let (model, input) = try liveTextEditor("已有文字")
         model.perform(.arrow)

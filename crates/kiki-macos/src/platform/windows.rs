@@ -4,21 +4,65 @@ use objc2_core_foundation::{
 use objc2_core_graphics::{
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
     kCGNormalWindowLevel, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowIsOnscreen,
-    kCGWindowLayer, kCGWindowOwnerPID,
+    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
 
 use crate::window_targets::{PointRect, WindowCandidate, WindowTargets};
 
 type WindowInfo = CFDictionary<CFString, CFType>;
 
-pub(crate) fn snapshot(display: PointRect) -> WindowTargets {
+fn on_screen() -> Option<CFRetained<CFArray<WindowInfo>>> {
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID).map(|array| {
+    CGWindowListCopyWindowInfo(options, kCGNullWindowID).map(|array| {
         // SAFETY: Quartz returns a retained array of dictionaries with CFString keys and
         // CF object values. Individual field types are validated below.
         unsafe { CFRetained::cast_unchecked::<CFArray<WindowInfo>>(array) }
-    });
+    })
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct ScrollTarget {
+    window: i32,
+    owner: u32,
+    bounds: PointRect,
+}
+
+// Follow the frontmost ordinary window beneath the output center. Ignore
+// our own overlay and full-display system layers, as in ordinary selection.
+pub(crate) fn scroll_target(screen: PointRect, selection: PointRect) -> Option<ScrollTarget> {
+    let x = (selection.left + selection.right) / 2.;
+    let y = (selection.top + selection.bottom) / 2.;
+    for info in on_screen()?.iter().take(2048) {
+        let Some(item) = candidate(&info) else {
+            continue;
+        };
+        if item.owner == std::process::id()
+            || item.alpha <= 0.
+            || !item.bounds.contains(x, y)
+            || item.level < kCGNormalWindowLevel
+        {
+            continue;
+        }
+        if item.level != kCGNormalWindowLevel {
+            if item.bounds.intersection(screen) == Some(screen) {
+                continue;
+            }
+            return None;
+        }
+        // SAFETY: This immutable Quartz key is valid for the process lifetime.
+        let window = number(&info, unsafe { kCGWindowNumber })?.as_i32()?;
+        return Some(ScrollTarget {
+            window,
+            owner: item.owner,
+            bounds: item.bounds,
+        });
+    }
+    None
+}
+
+pub(crate) fn snapshot(display: PointRect) -> WindowTargets {
+    let list = on_screen();
     let windows = list
         .iter()
         .flat_map(|array| array.iter())

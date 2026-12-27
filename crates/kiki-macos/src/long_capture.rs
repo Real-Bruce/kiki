@@ -1,3 +1,4 @@
+pub(crate) mod live;
 use std::sync::Arc;
 
 use kiki_core::geometry::PixelRect;
@@ -11,6 +12,9 @@ use crate::window_targets::PointRect;
 #[derive(Clone, Copy)]
 pub(crate) struct Region {
     pub display_id: u32,
+    pub screen: PointRect,
+    pub rotation: f64,
+    pub native_size: (u32, u32),
     pub selection: PixelRect,
     pub output: PixelRect,
     pub capture: PixelRect,
@@ -55,6 +59,9 @@ impl LongSetup {
         }
         let region = Region {
             display_id: frame.display_id,
+            screen: frame.bounds,
+            rotation: frame.rotation,
+            native_size: (frame.width, frame.height),
             selection,
             output,
             capture: output,

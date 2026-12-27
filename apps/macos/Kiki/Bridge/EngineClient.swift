@@ -200,7 +200,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 14, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 15, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 
@@ -262,6 +262,29 @@ final class RustEngineClient: EngineClient {
         var setup = KikiLongSetup()
         try EngineFailure.check(kiki_engine_select_long(handle, session, area, &setup))
         return setup
+    }
+
+    func startStream(session: UInt64) throws {
+        try EngineFailure.check(kiki_engine_start_stream(handle, session))
+    }
+
+    func finishStream(session: UInt64) throws {
+        try EngineFailure.check(kiki_engine_finish_stream(handle, session))
+    }
+
+    func streamProgress(session: UInt64) throws -> ScrollProgress? {
+        var update = KikiLongProgress()
+        let status = kiki_engine_stream_progress(handle, session, &update)
+        if status == KIKI_PENDING { return nil }
+        try EngineFailure.check(status)
+        return try ScrollProgress(update)
+    }
+
+    func streamResult(session: UInt64) throws -> CaptureFrame {
+        var frame: OpaquePointer?
+        try EngineFailure.check(kiki_engine_stream_result(handle, session, &frame))
+        guard let frame else { throw EngineFailure.failed }
+        return try CaptureFrame(owning: frame)
     }
 
     func attachDisplay(session: UInt64, id: UInt32, size: CGSize) throws {
@@ -383,6 +406,10 @@ final class RustEngineClient: EngineClient {
 
     #if DEBUG
     func takeFrame(session: UInt64) throws -> CaptureFrame? { try takeDesktop(session: session)?.first }
+
+    func beginStreamFixture(session: UInt64) throws {
+        try EngineFailure.check(kiki_engine_begin_stream_fixture(handle, session))
+    }
 
     func beginMixedFixture(withGap: Bool = false) throws -> UInt64 {
         var session: UInt64 = 0

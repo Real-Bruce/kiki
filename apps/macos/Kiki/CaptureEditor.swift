@@ -371,6 +371,10 @@ struct PickerReadout: Equatable {
 
 @MainActor
 final class CaptureEditorModel: ObservableObject {
+    var onLongComplete: ((CaptureFrame) -> Void)?
+    var onLongReady: ((CGRect, UInt32) -> Void)?
+    private var longStart: CGPoint?
+    @Published private(set) var longDrag: CGRect?
     @Published private(set) var longSetup: KikiLongSetup?
     @Published private(set) var selection: CGRect?
     @Published private(set) var windowPreview: CGRect?
@@ -506,11 +510,31 @@ final class CaptureEditorModel: ObservableObject {
     private func applyLongSetup(_ setup: KikiLongSetup) {
         longSetup = setup
         selection = setup.selection.bounds
-        if selection != nil { controlDisplay = setup.display_id }
+        if let selection {
+            controlDisplay = setup.display_id
+            if setup.phase == UInt32(KIKI_LONG_READY) { onLongReady?(selection, setup.display_id) }
+        }
+    }
+
+    private func dragLongRegion(_ phase: Int, point: CGPoint) {
+        if phase == KIKI_DRAG_BEGIN { longStart = point }
+        guard let start = longStart else { return }
+        let area = CGRect(x: min(start.x, point.x), y: min(start.y, point.y),
+                          width: abs(point.x - start.x), height: abs(point.y - start.y))
+        longDrag = area
+        if phase == KIKI_DRAG_END {
+            longStart = nil
+            longDrag = nil
+            if !area.isEmpty { try? selectLongRegion(area) }
+        }
     }
 
     func drag(_ phase: Int, point: CGPoint) {
-        guard !busy, longSetup == nil else { return }
+        guard !busy else { return }
+        if let longSetup {
+            if longSetup.phase != UInt32(KIKI_LONG_READY) { dragLongRegion(phase, point: point) }
+            return
+        }
         if handlePickerGesture(phase, at: point) { return }
         if textDraft != nil {
             guard phase == KIKI_DRAG_BEGIN, finishTextEditing() else { return }
@@ -1035,7 +1059,19 @@ struct CaptureEditor: View {
             if !model.busy, let readout = model.pickerReadout, readout.display == frame.displayID {
                 pickerBubble(readout)
             }
-            if model.controlDisplay == frame.displayID, let selection = model.selection,
+            if let setup = model.longSetup {
+                if let rect = model.longDrag {
+                    Path(localRect(rect)).stroke(accent, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                        .allowsHitTesting(false)
+                }
+                if setup.phase != UInt32(KIKI_LONG_READY) {
+                    Text(setup.phase == UInt32(KIKI_LONG_SELECT_OUTPUT)
+                        ? "请在同一屏幕内重新框选可滚动正文 · Esc 取消"
+                        : "请框选包含原选区的同屏正文作为参考 · Esc 取消")
+                        .font(.callout).padding(10).background(.regularMaterial, in: Capsule())
+                        .position(x: safeArea.midX, y: safeArea.minY + 35).allowsHitTesting(false)
+                }
+            } else if model.controlDisplay == frame.displayID, let selection = model.selection,
                selection.intersects(frame.bounds) {
                 let bounds = localRect(selection.intersection(frame.bounds))
                 let layout = toolbarLayout
@@ -1161,7 +1197,7 @@ struct CaptureEditor: View {
                     context.stroke(outline, with: .color(.white.opacity(0.85)), lineWidth: 2)
                     context.stroke(outline, with: .color(accent), lineWidth: 1)
                 }
-                guard let selection else { return }
+                guard model.longSetup == nil, let selection else { return }
                 for point in handles(of: selection) {
                     let grip = Path(roundedRect: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6),
                                     cornerRadius: 1)
