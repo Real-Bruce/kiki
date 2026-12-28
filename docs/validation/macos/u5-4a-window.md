@@ -14,3 +14,9 @@
 - 通过 Rust 合成帧源创建不显示的 AppKit 窗口，检查普通窗口层级、可调整大小、非全屏初始状态及关闭路径。在等比缩小的画布底部绘制矩形，模拟全屏与还原，验证整图导出尺寸、原始位置的标注像素和撤销。
 - 首轮窗口用例的合成帧高 600 行，超出调试夹具允许的 200 行，返回 `invalid`。改用 480 × 200 px 的首帧生成 480 × 300 px 成图，测试重跑通过。日志为 `artifacts/macos/U5-4a-{window,resize}.log`。Rust 默认和全特性各 92 项、格式及严格 Clippy、Swift 无宿主和混合测试 71 项、Swift 应用严格类型检查及 Xcode 工程文件语法检查通过。
 - 未显示应用或代操作真实界面。桌面交互、不同应用空间、系统全屏动画、实际拖动和视觉效果待用户验证。滚动拼接 U5-2 仍按此前反馈单独跟踪。
+
+## 交付构建 0.18.0 (254)
+
+在干净的 `1f37215e9c14b2b6fba32e3c8e824b8171f42388` 上执行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh U5-4a-1f37215-254-dev`。Rust 格式、两套严格 Clippy、默认和全特性各 92 项、Swift 无宿主及混合测试 71 项、Release 构建及包检查通过。日志为 `artifacts/macos/U5-4a-1f37215-254-dev.log`。
+
+`dist/macos/U5-4a-1f37215-254-dev/kiki.app` 仅含 arm64，最低 macOS 14.0。应用标识、固定开发签名、版本及系统依赖检查通过。交付目录再次验证签名，主程序 SHA-256 与构建记录一致，为 `f72fc70f521f72c5b0777ac5c601b58eb85cf6d107f0d9452f99b9171e7f0e3c`。未发布，待用户亲测。
