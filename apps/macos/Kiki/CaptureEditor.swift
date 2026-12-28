@@ -1280,7 +1280,6 @@ struct CaptureEditor: View {
         }
     }
 
-    @ViewBuilder
     private func textEditor(_ draft: CaptureTextDraft) -> some View {
         let scale = model.longViewport?.scale ?? 1
         let wrapWidth = max(draft.width, 2 * CGFloat(model.textSize) / model.layout.sx) * scale
@@ -1296,21 +1295,9 @@ struct CaptureEditor: View {
             },
             onReady: { model.connectTextInput($0, draftID: draft.id) }
         )
-        if let viewport = model.longViewport {
-            LongTextEditor(input: input, origin: origin, canvas: viewport.canvas, accent: accent)
-                .id(draft.id)
-        } else {
-            let width = min(safeArea.width, max(wrapWidth + 2 * inset, 152))
-            let contentHeight = draft.height * model.draftFontSize / draft.fontSize
-            let height = min(max(45, contentHeight + 14), min(180, max(45, safeArea.height - 24)))
-            let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
-            let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
-            input.id(draft.id)
-                .frame(width: width, height: height)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
-                .offset(x: x, y: y)
-        }
+        return AdaptiveTextEditor(input: input, origin: origin,
+                                  canvas: model.longViewport?.canvas ?? safeArea, accent: accent)
+            .id(draft.id)
     }
 
     func toolbarView(_ layout: CaptureToolbarLayout) -> some View {

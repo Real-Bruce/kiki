@@ -293,6 +293,77 @@ struct CaptureTests {
         #expect(closed)
     }
 
+    private func layoutEditor(_ host: NSView) async {
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+    }
+
+    private func findInput(_ view: NSView) -> CaptureTextView? {
+        if let input = view as? CaptureTextView { return input }
+        for child in view.subviews {
+            if let input = findInput(child) { return input }
+        }
+        return nil
+    }
+
+    @Test(arguments: [false, true])
+    func ordinaryTextFitsContentOnRetinaAndAcrossDisplays(crossScreen: Bool) async throws {
+        _ = NSApplication.shared
+        let engine = try RustEngineClient()
+        let id = try engine.beginMixedFixture()
+        let frames = try #require(try engine.takeDesktop(session: id))
+        let frame = try #require(frames.first { $0.displayID == (crossScreen ? 41 : 42) })
+        let image = try #require(frame.makeImage())
+        let model = CaptureEditorModel(engine: engine, session: id, frames: frames, initialDisplay: frame.displayID,
+                                       preferences: ScreenshotPreferences(), outputTasks: OutputTasks())
+        let bounds = CGRect(origin: .zero, size: frame.bounds.size)
+        let safe = bounds.insetBy(dx: 3, dy: 4)
+        let window = CaptureWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            window.close()
+            model.invalidate()
+            engine.cancel(session: id)
+        }
+        let host = NSHostingView(rootView: CaptureEditor(model: model, image: image, frame: frame, safeArea: safe))
+        host.sizingOptions = []
+        window.contentView = host
+        model.drag(KIKI_DRAG_BEGIN, point: frame.bounds.origin)
+        model.drag(KIKI_DRAG_END, point: CGPoint(x: 100, y: 100))
+        model.perform(.text)
+        let point = CGPoint(x: frame.bounds.minX + 20, y: 18)
+        model.drag(KIKI_DRAG_BEGIN, point: point)
+        model.drag(KIKI_DRAG_END, point: point)
+        let draft = try #require(model.textDraft)
+        await layoutEditor(host)
+        let input = try #require(findInput(host))
+        let scroll = try #require(input.enclosingScrollView)
+        let empty = host.convert(scroll.bounds, from: scroll)
+        #expect(!window.isVisible && !input.drawsBackground && !scroll.drawsBackground)
+        #expect(empty.width < 32 && empty.height < 36)
+        #expect(abs(empty.minX + 6 - 20) < 1 && abs(empty.minY + 6 - 18) < 1)
+        #expect((input.typingAttributes[.font] as? NSFont)?.pointSize == 12)
+        input.insertText("截图", replacementRange: input.selectedRange())
+        await layoutEditor(host)
+        let short = scroll.frame.size
+        #expect(short.width > empty.width && short.width < 55)
+        model.setParameterValue(40)
+        await layoutEditor(host)
+        #expect(scroll.frame.width > short.width && scroll.frame.height > short.height)
+        let single = scroll.frame.size
+        input.insertText("\n第二行\n第三行", replacementRange: input.selectedRange())
+        await layoutEditor(host)
+        #expect(scroll.frame.height > single.height)
+        #expect(safe.insetBy(dx: -1, dy: -1).contains(host.convert(scroll.bounds, from: scroll)))
+        input.insertText("字", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        await layoutEditor(host)
+        #expect(scroll.frame.width < single.width && scroll.frame.height == single.height)
+        #expect(model.textDraft?.id == draft.id && model.finishTextEditing())
+        let output = try engine.export(session: id).render()
+        #expect(output.width == (crossScreen ? 400 : 200) && output.height == 200)
+    }
+
     @Test func longTextFitsNativeInputWithoutChangingExportScale() async throws {
         let (window, model) = try await makeLongEditorWindow(width: 1314, selectionWidth: 657)
         defer {
@@ -301,18 +372,6 @@ struct CaptureTests {
             model.engine.cancel(session: model.session)
         }
         let host = try #require(window.contentView)
-        func layout() async {
-            host.layoutSubtreeIfNeeded()
-            await Task.yield()
-            host.layoutSubtreeIfNeeded()
-        }
-        func findInput(_ view: NSView) -> CaptureTextView? {
-            if let input = view as? CaptureTextView { return input }
-            for child in view.subviews {
-                if let input = findInput(child) { return input }
-            }
-            return nil
-        }
         let viewport = try #require(model.longViewport)
         model.perform(.text)
         model.setParameterValue(30)
@@ -320,7 +379,7 @@ struct CaptureTests {
         model.drag(KIKI_DRAG_BEGIN, point: start)
         model.drag(KIKI_DRAG_END, point: start)
         let draft = try #require(model.textDraft)
-        await layout()
+        await layoutEditor(host)
         let input = try #require(findInput(host))
         let scroll = try #require(input.enclosingScrollView)
         #expect(!window.isVisible && !input.drawsBackground && !scroll.drawsBackground)
@@ -331,40 +390,40 @@ struct CaptureTests {
         #expect(abs((input.textContainer?.containerSize.width ?? 0) - draft.width * viewport.scale) < 0.01)
         let empty = scroll.frame.size
         input.insertText("长截图", replacementRange: input.selectedRange())
-        await layout()
+        await layoutEditor(host)
         let short = scroll.frame.size
         #expect(short.width > empty.width && short.width < 80)
         #expect(input.frame.width >= short.width - 1)
         input.setMarkedText("ceshi", selectedRange: NSRange(location: 5, length: 0),
                             replacementRange: input.selectedRange())
-        await layout()
+        await layoutEditor(host)
         #expect(input.hasMarkedText() && scroll.frame.width > short.width)
         input.insertText("测试", replacementRange: input.markedRange())
-        await layout()
+        await layoutEditor(host)
         let before = scroll.frame.size
         let selection = input.selectedRange()
         model.setParameterValue(40)
-        await layout()
+        await layoutEditor(host)
         #expect(input.selectedRange() == selection && scroll.frame.width > before.width)
         #expect(scroll.frame.height > before.height)
         let single = scroll.frame.size
         input.insertText("\n", replacementRange: input.selectedRange())
-        await layout()
+        await layoutEditor(host)
         #expect(scroll.frame.height > single.height)
         input.insertText(String(repeating: "标注", count: 120), replacementRange: input.selectedRange())
-        await layout()
+        await layoutEditor(host)
         #expect(scroll.frame.width <= viewport.canvas.width + 1)
         #expect(scroll.frame.height <= viewport.canvas.height + 1)
         #expect(input.frame.height > scroll.frame.height)
         #expect(viewport.canvas.insetBy(dx: -1, dy: -1).contains(host.convert(scroll.bounds, from: scroll)))
         input.insertText("长图", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
-        await layout()
+        await layoutEditor(host)
         #expect(scroll.frame.width < single.width && scroll.frame.height == single.height)
         #expect(model.textDraft?.id == draft.id && input.resolvedText == "长图")
         #expect(abs(((input.typingAttributes[.font] as? NSFont)?.pointSize ?? 0) - 40 * viewport.scale) < 0.01)
         let output = try model.engine.export(session: model.session, draftText: input.string).render()
         model.resizeLongImage(size: CGSize(width: 1550, height: 900), compact: false)
-        await layout()
+        await layoutEditor(host)
         #expect(input.string == "长图" && scroll.frame.width > 80)
         #expect((input.typingAttributes[.font] as? NSFont)?.pointSize == 40)
         #expect(model.finishTextEditing())

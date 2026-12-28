@@ -1,6 +1,6 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 开发版本为 **0.18.1**（[apps/macos/VERSION](../apps/macos/VERSION)，长截图文字输入框）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 开发版本为 **0.18.2**（[apps/macos/VERSION](../apps/macos/VERSION)，统一普通截图与长截图的文字框）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 分平台发布 · 2026-12-18
 
@@ -19,6 +19,8 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-28
+
+**U2-4a 普通截图文字框**　按用户要求与长截图共用透明自适应文字框，移除普通截图的磨砂背景和固定最小宽高。单屏与混合倍率跨屏[自动检查](validation/macos/u2-4a-text.md)通过，待用户亲测 [U2-4a](validation/macos/README.md#u2)。
 
 **U5-4b 长截图文字输入框**　用户反馈小窗内的输入框过大且灰底遮挡正文。改用透明背景和贴合文字的细边框，随输入、删除、换行和字号调整大小。预览按画布比例显示，原图字号不变。[0.18.1 (256) 自动验证及签名检查通过](validation/macos/u5-4b-text.md)，源码 `ebdc33e`，开发包 `dist/macos/U5-4b-ebdc33e-256-dev/kiki.app`。待用户亲测 [U5-4b](validation/macos/README.md#u5)。
 

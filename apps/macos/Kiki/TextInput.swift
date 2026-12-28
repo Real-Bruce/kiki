@@ -36,7 +36,7 @@ final class TextMeasurement: ObservableObject {
     @Published var size = CGSize.zero
 }
 
-struct LongTextEditor: View {
+struct AdaptiveTextEditor: View {
     let input: InlineCaptureText
     let origin: CGPoint
     let canvas: CGRect
