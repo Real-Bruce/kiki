@@ -301,7 +301,7 @@ unsafe extern "C" fn kiki_encoded_image_publish(image: *const EncodedImage) -> S
 
 #[unsafe(no_mangle)]
 extern "C" fn kiki_abi_version() -> u32 {
-    16
+    17
 }
 
 #[unsafe(no_mangle)]

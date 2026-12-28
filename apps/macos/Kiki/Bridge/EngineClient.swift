@@ -200,7 +200,7 @@ final class RustEngineClient: EngineClient {
     private var handle: OpaquePointer?
 
     init() throws {
-        guard kiki_abi_version() == 16, let handle = kiki_engine_create() else { throw EngineFailure.failed }
+        guard kiki_abi_version() == 17, let handle = kiki_engine_create() else { throw EngineFailure.failed }
         self.handle = handle
     }
 

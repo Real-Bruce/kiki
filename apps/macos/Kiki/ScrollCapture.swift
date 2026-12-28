@@ -21,10 +21,13 @@ struct ScrollProgress {
         guard width > 0, visible > 0, top + visible <= height else { throw EngineFailure.invalid }
     }
 
+    var isLive: Bool { phase == KIKI_STREAM_CAPTURING || phase == KIKI_STREAM_RECOVERING }
+
     var message: String {
         switch phase {
         case KIKI_STREAM_CAPTURING: return "在选区内向下滚动"
-        case KIKI_STREAM_UNMATCHED: return "无法对齐，可完成并保留已拼接部分"
+        case KIKI_STREAM_RECOVERING: return "暂未对齐，请缓慢滚回预览中的位置。点完成可保留已拼部分。"
+        case KIKI_STREAM_UNMATCHED: return "已保留对齐部分"
         case KIKI_STREAM_LIMIT: return "已达到长图上限"
         case KIKI_STREAM_FINISHED: return "已停止采集"
         default: return "采集中断，已保留拼接部分"
@@ -69,10 +72,10 @@ final class ScrollCapture: ObservableObject {
                 while !Task.isCancelled {
                     if let latest = try engine.streamProgress(session: session) {
                         progress = latest
-                        if latest.phase != KIKI_STREAM_CAPTURING {
+                        if !latest.isLive {
                             let requested = finishing
                             finishing = false
-                            if requested && latest.phase == KIKI_STREAM_FINISHED { finish() }
+                            if requested { finish() }
                             return
                         }
                     }
@@ -93,7 +96,7 @@ final class ScrollCapture: ObservableObject {
         guard let progress, !finishing, failure == nil else { return }
         do {
             finishing = true
-            if progress.phase == KIKI_STREAM_CAPTURING {
+            if progress.isLive {
                 try engine.finishStream(session: session)
             } else {
                 try onComplete?(engine.streamResult(session: session))

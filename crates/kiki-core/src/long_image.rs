@@ -1,3 +1,5 @@
+mod repaint;
+
 use super::{geometry::PixelRect, image::Image, selection::PixelPoint};
 
 const MAX_HEIGHT: usize = 32_768;
@@ -385,6 +387,10 @@ impl Search {
             .try_reserve_exact(height)
             .map_err(|_| "没有足够内存检查长截图接缝")?;
         changes.extend((1..height).filter(|&y| hashes[y - 1] != hashes[y]));
+        let repaint = self
+            .automatic
+            .then(|| repaint::Repaint::new(incoming.pixels, stride))
+            .transpose()?;
         let mut plausible = 0;
         for offset in offsets {
             let overlap = (document.rows.len() - offset).min(height);
@@ -393,14 +399,19 @@ impl Search {
             }
             let old = &document.rows[offset..offset + overlap];
             let new = &hashes[..overlap];
-            if !coarse_match(old, new, &changes) {
+            let pixels = &document.pixels[offset * stride..(offset + overlap) * stride];
+            let hash_candidate = coarse_match(old, new, &changes);
+            let edge_candidate = repaint.as_ref().filter(|check| check.plausible(pixels));
+            if !hash_candidate && edge_candidate.is_none() {
                 continue;
             }
             plausible += 1;
             if plausible > 64 {
                 return Ok(Alignment::Ambiguous);
             }
-            if reliable_overlap(old, new) {
+            if (hash_candidate && reliable_overlap(old, new))
+                || edge_candidate.is_some_and(|check| check.aligned(pixels))
+            {
                 if found != Alignment::None {
                     return Ok(Alignment::Ambiguous);
                 }
@@ -529,6 +540,53 @@ mod tests {
             }
         }
         image
+    }
+
+    #[test]
+    fn automatic_scroll_matches_slightly_repainted_text_and_a_moving_scrollbar() {
+        let mut stitch = Stitcher::new(document_view(0, 0)).unwrap();
+        for (top, expected) in [(41, Step::Added), (18, Step::Known), (103, Step::Added)] {
+            let mut page = document_view(top, top / 3);
+            for pixel in page.pixels_mut().chunks_exact_mut(4) {
+                if pixel[0] == 30 {
+                    pixel[..3].fill(33);
+                }
+            }
+            assert_eq!(stitch.accept_auto(&page).unwrap(), expected);
+            assert_eq!(stitch.viewport(), (top, 280));
+        }
+        assert_eq!(stitch.image().bounds().bottom, 383);
+    }
+
+    #[test]
+    fn similar_edges_cannot_hide_a_changed_paragraph_or_a_repeated_page() {
+        let mut stitch = Stitcher::new(document_view(0, 0)).unwrap();
+        let mut page = document_view(41, 10);
+        for pixel in page.pixels_mut().chunks_exact_mut(4) {
+            if pixel[0] == 30 {
+                pixel[..3].fill(33);
+            }
+        }
+        let stride = page.stride() as usize;
+        for y in 30..60 {
+            page.pixels_mut()[y * stride + 900..y * stride + 1000].fill(120);
+        }
+        assert_eq!(stitch.accept_auto(&page).unwrap(), Step::Unmatched);
+        assert_eq!(stitch.image().pixels(), document_view(0, 0).pixels());
+
+        let repeated = |shift: usize, ink: u8| {
+            let mut image = document_view(0, 0);
+            for (y, row) in image.pixels_mut().chunks_exact_mut(stride).enumerate() {
+                row.fill(if (y + shift) % 10 < 3 { ink } else { 245 });
+            }
+            image
+        };
+        let mut stitch = Stitcher::new(repeated(0, 30)).unwrap();
+        assert_eq!(
+            stitch.accept_auto(&repeated(4, 33)).unwrap(),
+            Step::Unmatched
+        );
+        assert_eq!(stitch.viewport(), (0, 280));
     }
 
     #[test]

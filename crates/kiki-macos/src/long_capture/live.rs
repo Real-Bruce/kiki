@@ -22,6 +22,7 @@ pub(crate) enum Phase {
     SourceLost = 3,
     Limit = 4,
     Finished = 5,
+    Recovering = 6,
 }
 
 pub(crate) struct Update {
@@ -65,10 +66,10 @@ impl Inbox {
         if state.cancelled || state.finishing || state.closed || state.error.is_some() {
             return;
         }
-        // Keep the most recent pair. After overload the next seam still has
-        // to match the confirmed document, never an inferred scroll distance.
+        // The oldest pending frame may be the last one that overlaps the
+        // document. Keep it and coalesce only the newest pending frame.
         if state.frames.len() == 2 {
-            state.frames.pop_front();
+            state.frames.pop_back();
         }
         state.frames.push_back(image);
         self.signal.notify_one();
@@ -198,7 +199,7 @@ impl Live {
             && state
                 .update
                 .as_ref()
-                .is_some_and(|update| update.phase != Phase::Capturing)
+                .is_some_and(|update| !matches!(update.phase, Phase::Capturing | Phase::Recovering))
         {
             return Err(Status::Pending);
         }
@@ -247,6 +248,7 @@ impl Capture {
     fn record(&mut self, inbox: &Inbox, valid: impl Fn() -> bool) -> Result<Phase, Status> {
         let started = Instant::now();
         let mut gap = None;
+        let mut notified = false;
         loop {
             let incoming = inbox.next()?;
             if !valid() {
@@ -256,6 +258,7 @@ impl Capture {
                 match self.push(image)? {
                     Step::Added => {
                         gap = None;
+                        notified = false;
                         self.publish(inbox, Phase::Capturing, true)?;
                         if self.stitch.as_ref().is_some_and(Stitcher::at_limit) {
                             return Ok(Phase::Limit);
@@ -263,6 +266,7 @@ impl Capture {
                     }
                     Step::Known => {
                         gap = None;
+                        notified = false;
                         self.publish(inbox, Phase::Capturing, false)?;
                     }
                     Step::Limit => return Ok(Phase::Limit),
@@ -277,9 +281,11 @@ impl Capture {
                     Phase::Finished
                 });
             }
-            // Give an elastic bounce or an intermediate repaint time to settle.
-            if gap.is_some_and(|at| at.elapsed() >= Duration::from_millis(300)) {
-                return Ok(Phase::Unmatched);
+            // Debounce the hint, not the stream. Keep probing the last confirmed
+            // document so scrolling back into overlap can recover after a gap.
+            if !notified && gap.is_some_and(|at| at.elapsed() >= Duration::from_millis(300)) {
+                self.publish(inbox, Phase::Recovering, false)?;
+                notified = true;
             }
             if self.stitch.is_none() && started.elapsed() >= Duration::from_secs(5) {
                 return Err(Status::Failed);
@@ -459,12 +465,98 @@ mod tests {
         assert!(previous.upgrade().is_none());
     }
 
+    fn waiting_stream() -> Live {
+        let live = Live::spawn(|inbox| {
+            let mut capture = Capture::new(region());
+            let status = capture.record(inbox, || true);
+            capture.complete(inbox, status)
+        })
+        .unwrap();
+        live.inbox.send(rows(0));
+        assert_eq!(wait_for_update(&live).height, 100);
+        for top in [30, 60, 90] {
+            live.inbox.send(rows(top));
+            assert_eq!(wait_for_update(&live).height, 100 + u32::from(top));
+        }
+        live.inbox.send(rows(400));
+        let paused = wait_for_update(&live);
+        assert_eq!((paused.phase, paused.height), (Phase::Recovering, 190));
+        assert_eq!(live.result().err(), Some(Status::Pending));
+        live
+    }
+
+    fn wait_for_update(live: &Live) -> Update {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match live.poll() {
+                Ok(progress) => return progress,
+                Err(Status::Pending) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                _ => panic!("stream did not publish the expected update"),
+            }
+        }
+    }
+
+    #[test]
+    fn finishing_while_waiting_returns_only_the_confirmed_image() {
+        let live = waiting_stream();
+        live.finish();
+        assert_eq!(wait_for_update(&live).phase, Phase::Unmatched);
+        let result = live.result().unwrap();
+        assert_eq!(result.height, 190);
+        assert_eq!(&result.bytes[..32000], rows(0).pixels());
+        assert_eq!(&result.bytes[90 * 320..], rows(90).pixels());
+    }
+
+    #[test]
+    fn can_recover_after_a_stall_without_restarting_or_duplicating_rows() {
+        let live = waiting_stream();
+        let wait = || wait_for_update(&live);
+        live.inbox.send(rows(40));
+        let resumed = wait();
+        assert_eq!(
+            (resumed.phase, resumed.height, resumed.top),
+            (Phase::Capturing, 190, 40)
+        );
+        live.inbox.send(rows(90));
+        assert_eq!(wait().height, 190);
+        live.inbox.send(rows(145));
+        assert_eq!(wait().height, 245);
+        live.finish();
+        assert_eq!(wait().phase, Phase::Finished);
+        let result = live.result().unwrap();
+        assert_eq!(&result.bytes[..32000], rows(0).pixels());
+        assert_eq!(&result.bytes[90 * 320..190 * 320], rows(90).pixels());
+        assert_eq!(&result.bytes[145 * 320..], rows(145).pixels());
+    }
+
+    #[test]
+    fn bounded_backlog_keeps_an_intermediate_frame_for_the_next_seam() {
+        let inbox = Inbox::default();
+        let mut capture = Capture::new(region());
+        capture.push(rows(0)).unwrap();
+        for top in [40, 80, 110] {
+            inbox.send(rows(top));
+        }
+        assert_eq!(inbox.lock().frames.len(), 2);
+        inbox.lock().finishing = true;
+        let status = capture.record(&inbox, || true);
+        assert_eq!(status, Ok(Phase::Finished));
+        capture.complete(&inbox, status).unwrap();
+        let state = inbox.lock();
+        let data = &state.result.as_ref().unwrap().bytes;
+        assert_eq!(&data[..32000], rows(0).pixels());
+        assert_eq!(&data[40 * 320..140 * 320], rows(40).pixels());
+        assert_eq!(&data[110 * 320..], rows(110).pixels());
+    }
+
     #[test]
     fn bounded_backlog_rejects_gaps_and_keeps_the_confirmed_result() {
         let inbox = Inbox::default();
         let mut capture = Capture::new(region());
         capture.push(rows(0)).unwrap();
-        for top in [40, 80, 120, 160] {
+        for top in [80, 120, 160, 200] {
             inbox.send(rows(top));
         }
         assert_eq!(inbox.lock().frames.len(), 2);

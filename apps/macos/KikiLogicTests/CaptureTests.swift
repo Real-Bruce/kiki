@@ -70,6 +70,19 @@ struct CaptureTests {
         }
     }
 
+    @Test func alignmentHintKeepsPollingUntilTheStreamStops() throws {
+        for phase in [KIKI_STREAM_CAPTURING, KIKI_STREAM_RECOVERING, KIKI_STREAM_UNMATCHED,
+                      KIKI_STREAM_LIMIT, KIKI_STREAM_LOST, KIKI_STREAM_FINISHED] {
+            let value = KikiLongProgress(phase: UInt32(phase), width: 400, height: 900, top: 300,
+                                         visible: 600, thumbnail: nil)
+            let progress = try ScrollProgress(value)
+            #expect(progress.isLive == (phase == KIKI_STREAM_CAPTURING || phase == KIKI_STREAM_RECOVERING))
+            if phase == KIKI_STREAM_RECOVERING {
+                #expect(progress.message.contains("滚回"))
+            }
+        }
+    }
+
     @Test func streamPreviewAndFinishedImageOwnIndependentPixels() async throws {
         let engine = try RustEngineClient()
         let id = try engine.beginEditorFixture(width: 96, height: 100)

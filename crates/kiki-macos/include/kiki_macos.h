@@ -142,12 +142,13 @@ KikiStatus kiki_engine_enter_long(KikiEngine *engine, uint64_t session, uint8_t 
 KikiStatus kiki_engine_select_long(KikiEngine *engine, uint64_t session, KikiSelection rect,
     KikiLongSetup *setup);
 enum { KIKI_STREAM_CAPTURING = 1, KIKI_STREAM_UNMATCHED = 2, KIKI_STREAM_LOST = 3,
-       KIKI_STREAM_LIMIT = 4, KIKI_STREAM_FINISHED = 5 };
+       KIKI_STREAM_LIMIT = 4, KIKI_STREAM_FINISHED = 5, KIKI_STREAM_RECOVERING = 6 };
 typedef struct KikiLongProgress {
     uint32_t phase, width, height, top, visible;
     const KikiFrame *thumbnail;
 } KikiLongProgress;
 // Start and finish are asynchronous. Progress returns KIKI_PENDING between updates.
+// Capturing and recovering are live states. Finish either to obtain a result.
 // Release each non-null thumbnail and result exactly once with kiki_frame_release.
 KikiStatus kiki_engine_start_stream(KikiEngine *engine, uint64_t session);
 KikiStatus kiki_engine_finish_stream(KikiEngine *engine, uint64_t session);
