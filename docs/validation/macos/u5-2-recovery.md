@@ -13,3 +13,9 @@
 - 旧版失配后无法恢复、轻微重绘和积压丢帧的回归测试先失败，日志为 `artifacts/macos/U5-2-red.log` 和 `U5-2-backlog-red.log`。修复后拼接及采集相关筛选 31 项通过。扩展模拟流测试，100 行首帧连续三次移动 30 行，再跳到第 400 行。等待提示中完成得到 190 行，另一轮回滚至 40 再前进至 90、145，最终 245 行，各段与行号原图逐字节一致。
 - Rust 格式和严格 Clippy、默认及全特性各 92 项、默认 Release 92 项、Swift 无宿主及混合测试 69 项通过。Windows MSVC x64 目标默认与全特性检查和严格 Clippy 通过，资源输入检查和原生运行限制同 [M5.1](m5-1-offline.md)。日志见 `artifacts/macos/U5-2-{rerun,multiple,preflight,release-final,win}.log`。
 - 尚未验证真实应用滚动、触控板惯性与实际界面。在无重叠、长段留白、重复内容或动态区域无法确定唯一位置时，仍会暂停追加。建议框选可滚动正文并避开固定栏。
+
+## 交付构建 0.17.1 (252)
+
+2026-12-28 从干净的 `da5f18077bab5f6dcbf6093704ea1db72389e353` 运行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh U5-2-da5f180-252-dev`。格式和两套严格 Clippy 通过。Rust 默认和全特性各 92 项（共享 62、Mac 30），Swift 无宿主与混合测试 69 项通过。SwiftPM 测试链接提示两个搜索目录不存在，链接和运行均成功。完整日志在 `artifacts/macos/U5-2-da5f180-252-dev.log`。
+
+Release 开发包为 `dist/macos/U5-2-da5f180-252-dev/kiki.app`，仅 arm64，最低 macOS 14.0。固定开发签名、应用标识、版本、系统依赖、资源和调试夹具排除检查通过。交付目录再次执行 `codesign --verify --deep --strict` 通过，主程序 SHA-256 与构建记录一致，为 `d190d4b8ba5c0cff9b6950de5d6d158dc23f52e330ea3adeec34a37c10b60e15`。未发布，未进行实机界面验收。

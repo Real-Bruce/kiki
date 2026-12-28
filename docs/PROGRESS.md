@@ -20,7 +20,7 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 
 ## macOS 版开发交接 · 2026-12-28
 
-**U5-2 滚动几次后提示无法对齐**　用户反馈滚动过程中无法继续拼接。0.17.1 改为暂时失配时保留采集，滚回重叠区域可继续，优化队列积压与轻微文字重绘匹配。[复现与验证](validation/macos/u5-2-recovery.md)通过，待固定签名构建和用户复测。
+**U5-2 滚动几次后提示无法对齐**　用户反馈滚动过程中无法继续拼接。0.17.1 改为暂时失配时保留采集，滚回重叠区域可继续，优化队列积压与轻微文字重绘匹配。[0.17.1 (252) 自动验证和固定签名检查通过](validation/macos/u5-2-recovery.md)，源码 `da5f180`，试用包 `dist/macos/U5-2-da5f180-252-dev/kiki.app`。下一步待用户在原页面复测 [U5-2、U5-2a](validation/macos/README.md#u5)。
 
 **M5 已交付用户亲测**　[0.17.0 (250) 自动验证及构建通过](validation/macos/m5-5-limits.md#build-250)。源码 `ab73b0a`，固定签名开发包 `dist/macos/M5-ab73b0a-250-dev/kiki.app`。默认关闭，在截图设置中开启。真实屏幕流、接缝、触控板及成图操作待 [U5-1 至 U5-5](validation/macos/README.md#u5)。下一步按反馈复测，并推进 M6 性能、包检查与发布准备。未发布。
 
