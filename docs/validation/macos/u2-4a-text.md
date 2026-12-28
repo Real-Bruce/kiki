@@ -11,3 +11,9 @@
 - Swift 应用严格类型检查、Rust 格式、两套严格 Clippy、默认和全特性各 92 项、Swift 无宿主和混合测试 73 项通过，含长截图文字框回归。预检日志为 `artifacts/macos/U2-4a-adaptive.log`。
 
 未操作真实 GUI。浅深色背景、中文输入法和实际多屏交互待用户按 [U2-4a](README.md#u2) 亲测。
+
+## 交付构建 0.18.2 (258)
+
+在干净的 `553e1cdb65bd3ccfacd9f776071d4a1b68630aaa` 上执行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh U2-4a-553e1cd-258-dev`。Rust 格式、两套严格 Clippy、默认和全特性各 92 项、Swift 无宿主及混合测试 73 项、Release 构建、包检查和 Mac 包的 Windows 依赖隔离检查通过。日志为 `artifacts/macos/U2-4a-553e1cd-258-dev.log`。
+
+固定开发签名版 `dist/macos/U2-4a-553e1cd-258-dev/kiki.app` 仅含 arm64，最低 macOS 14.0。已在交付目录复核签名与版本，主程序 SHA-256 为 `30441fdab8375aa1aadbb6dfe82973196b96b9564cee506ae012e354b0eaf52b`，与构建记录一致。未发布。
