@@ -12,3 +12,9 @@
 - 检查中文、拼音候选、调至 40 px、末尾换行、长文折行和替换为短句。验证长文框在可见画布内，切换至全屏尺寸后仍保留文字。比较小窗草稿导出和全屏尺寸下提交后的标注区域，红色像素数量一致。
 - 初次严格类型检查发现 Command Line Tools 缺少 SwiftUI 的 State 宏插件，改用项目已有的 StateObject 方式后通过。两轮预检见 `artifacts/macos/U5-4b-input.log` 和 `artifacts/macos/U5-4b-scale.log`。Rust 格式、两套严格 Clippy、默认和全特性各 92 项、Swift 无宿主和混合测试 72 项通过。
 - 未操作真实 GUI。浅深色底图上的观感、真实中文输入法、边缘重编与全屏切换待用户亲测。
+
+## 交付构建 0.18.1 (256)
+
+在干净的 `ebdc33ebf831d1cb0a72d0229f2cc97cf24a538f` 上执行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools scripts/macos/verify.sh U5-4b-ebdc33e-256-dev`。Rust 格式、两套严格 Clippy、默认和全特性各 92 项、Swift 无宿主及混合测试 72 项、Release 构建、包检查和 Mac 包的 Windows 依赖隔离检查通过。日志为 `artifacts/macos/U5-4b-ebdc33e-256-dev.log`。
+
+开发包 `dist/macos/U5-4b-ebdc33e-256-dev/kiki.app` 仅含 arm64，最低 macOS 14.0。固定开发签名和应用标识检查通过。交付目录再次验证签名与版本，主程序 SHA-256 为 `cdc94ab90e624e8193159d0bc08278232370774151d984b17dffb99d6f1985ba`，与构建记录一致。未发布。
