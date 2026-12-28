@@ -34,7 +34,7 @@ Windows 和 macOS 独立发布。[查看全部版本](https://github.com/Real-Br
 ### macOS
 
 <!-- release:macos -->
-[下载 macOS 0.16.3（DMG）](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.16.3/kiki-v0.16.3-macos-arm64.dmg) · [发布说明与 SHA-256 校验文件](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3)
+[下载 macOS 0.18.2（DMG）](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.18.2/kiki-v0.18.2-macos-arm64.dmg) · [发布说明与 SHA-256 校验文件](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.18.2)
 
 此版本使用临时签名，未经 Apple 公证，系统可能阻止打开。
 <!-- /release:macos -->

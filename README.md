@@ -34,7 +34,7 @@ On **Windows 11 x64**, run `kiki-vX.Y.Z-windows-x64-setup.exe` and open kiki fro
 ### macOS
 
 <!-- release:macos -->
-[Download macOS 0.16.3 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.16.3/kiki-v0.16.3-macos-arm64.dmg) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.16.3)
+[Download macOS 0.18.2 (.dmg)](https://github.com/Real-Bruce/kiki/releases/download/macos-v0.18.2/kiki-v0.18.2-macos-arm64.dmg) · [Release notes and SHA-256](https://github.com/Real-Bruce/kiki/releases/tag/macos-v0.18.2)
 
 This build has an ad hoc signature and has not been notarized by Apple. macOS may block it from opening.
 <!-- /release:macos -->
