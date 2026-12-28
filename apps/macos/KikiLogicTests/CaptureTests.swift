@@ -224,20 +224,17 @@ struct CaptureTests {
         }
     }
 
-    @Test func longEditorWindowStartsOffscreenWithNormalLevelAndPreservesEditsOnResize() async throws {
+    private func makeLongEditorWindow(width: UInt32 = 480, selectionWidth: CGFloat = 480)
+        async throws -> (LongEditorWindow, CaptureEditorModel) {
         _ = NSApplication.shared
         let engine = try RustEngineClient()
-        let id = try engine.beginEditorFixture(width: 480, height: 200)
+        let id = try engine.beginEditorFixture(width: width, height: 200)
         let frames = try #require(try engine.takeDesktop(session: id))
         var preferences = ScreenshotPreferences()
         preferences.longCaptureEnabled = true
         try engine.applyCapturePreferences(session: id, preferences)
         let model = CaptureEditorModel(engine: engine, session: id, frames: frames, initialDisplay: 42,
                                        preferences: preferences, outputTasks: OutputTasks())
-        defer {
-            model.invalidate()
-            engine.cancel(session: id)
-        }
         model.perform(.fullScreen)
         model.perform(.longCapture)
         try engine.beginStreamFixture(session: id)
@@ -253,9 +250,20 @@ struct CaptureTests {
         let frame = try engine.streamResult(session: id)
         let image = try #require(frame.makeImage())
         let window = try LongEditorWindow(model: model, frame: frame, image: image, preview: final?.preview,
-            selection: CGRect(x: 100, y: 100, width: 480, height: 200),
+            selection: CGRect(x: 100, y: 100, width: selectionWidth, height: 200),
             visible: CGRect(x: 0, y: 0, width: 1200, height: 400))
-        defer { window.close() }
+        return (window, model)
+    }
+
+    @Test func longEditorWindowStartsOffscreenWithNormalLevelAndPreservesEditsOnResize() async throws {
+        let (window, model) = try await makeLongEditorWindow()
+        let engine = model.engine
+        let id = model.session
+        defer {
+            window.close()
+            model.invalidate()
+            engine.cancel(session: id)
+        }
         #expect(!window.isVisible && window.level == .normal && !window.ignoresMouseEvents)
         #expect(window.styleMask.contains([.titled, .closable, .resizable]))
         #expect(!window.styleMask.contains(.fullScreen))
@@ -283,6 +291,90 @@ struct CaptureTests {
         model.onClose = { closed = true }
         #expect(!window.windowShouldClose(window))
         #expect(closed)
+    }
+
+    @Test func longTextFitsNativeInputWithoutChangingExportScale() async throws {
+        let (window, model) = try await makeLongEditorWindow(width: 1314, selectionWidth: 657)
+        defer {
+            window.close()
+            model.invalidate()
+            model.engine.cancel(session: model.session)
+        }
+        let host = try #require(window.contentView)
+        func layout() async {
+            host.layoutSubtreeIfNeeded()
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        func findInput(_ view: NSView) -> CaptureTextView? {
+            if let input = view as? CaptureTextView { return input }
+            for child in view.subviews {
+                if let input = findInput(child) { return input }
+            }
+            return nil
+        }
+        let viewport = try #require(model.longViewport)
+        model.perform(.text)
+        model.setParameterValue(30)
+        let start = CGPoint(x: 75, y: 35)
+        model.drag(KIKI_DRAG_BEGIN, point: start)
+        model.drag(KIKI_DRAG_END, point: start)
+        let draft = try #require(model.textDraft)
+        await layout()
+        let input = try #require(findInput(host))
+        let scroll = try #require(input.enclosingScrollView)
+        #expect(!window.isVisible && !input.drawsBackground && !scroll.drawsBackground)
+        #expect(scroll.frame.width < 35 && scroll.frame.height < 38)
+        let anchor = viewport.local(CGRect(origin: start, size: .zero)).origin
+        let initial = host.convert(scroll.bounds, from: scroll)
+        #expect(abs(initial.minX + 6 - anchor.x) < 1 && abs(initial.minY + 6 - anchor.y) < 1)
+        #expect(abs((input.textContainer?.containerSize.width ?? 0) - draft.width * viewport.scale) < 0.01)
+        let empty = scroll.frame.size
+        input.insertText("长截图", replacementRange: input.selectedRange())
+        await layout()
+        let short = scroll.frame.size
+        #expect(short.width > empty.width && short.width < 80)
+        #expect(input.frame.width >= short.width - 1)
+        input.setMarkedText("ceshi", selectedRange: NSRange(location: 5, length: 0),
+                            replacementRange: input.selectedRange())
+        await layout()
+        #expect(input.hasMarkedText() && scroll.frame.width > short.width)
+        input.insertText("测试", replacementRange: input.markedRange())
+        await layout()
+        let before = scroll.frame.size
+        let selection = input.selectedRange()
+        model.setParameterValue(40)
+        await layout()
+        #expect(input.selectedRange() == selection && scroll.frame.width > before.width)
+        #expect(scroll.frame.height > before.height)
+        let single = scroll.frame.size
+        input.insertText("\n", replacementRange: input.selectedRange())
+        await layout()
+        #expect(scroll.frame.height > single.height)
+        input.insertText(String(repeating: "标注", count: 120), replacementRange: input.selectedRange())
+        await layout()
+        #expect(scroll.frame.width <= viewport.canvas.width + 1)
+        #expect(scroll.frame.height <= viewport.canvas.height + 1)
+        #expect(input.frame.height > scroll.frame.height)
+        #expect(viewport.canvas.insetBy(dx: -1, dy: -1).contains(host.convert(scroll.bounds, from: scroll)))
+        input.insertText("长图", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        await layout()
+        #expect(scroll.frame.width < single.width && scroll.frame.height == single.height)
+        #expect(model.textDraft?.id == draft.id && input.resolvedText == "长图")
+        #expect(abs(((input.typingAttributes[.font] as? NSFont)?.pointSize ?? 0) - 40 * viewport.scale) < 0.01)
+        let output = try model.engine.export(session: model.session, draftText: input.string).render()
+        model.resizeLongImage(size: CGSize(width: 1550, height: 900), compact: false)
+        await layout()
+        #expect(input.string == "长图" && scroll.frame.width > 80)
+        #expect((input.typingAttributes[.font] as? NSFont)?.pointSize == 40)
+        #expect(model.finishTextEditing())
+        let committed = try model.engine.export(session: model.session).render()
+        let area = CGRect(x: start.x, y: start.y, width: 90, height: 52)
+        func ink(_ image: CGImage) throws -> Int {
+            try pixelCount(image, area) { r, g, b, a in r > 230 && g < 100 && b < 100 && a == 255 }
+        }
+        #expect(try ink(output) > 100)
+        #expect(try ink(output) == ink(committed))
     }
 
     @Test func longViewportMapsScaledPointsAndClampsBothNavigationControls() throws {

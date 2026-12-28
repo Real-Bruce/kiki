@@ -437,7 +437,9 @@ final class CaptureEditorModel: ObservableObject {
     var mosaicSize: Int { annotations?.mosaicSize ?? Int(preferences.mosaicSize) }
     var sequenceSize: Int { annotations?.sequenceSize ?? Int(preferences.sequenceSize) }
     var nextSequence: Int { annotations?.nextSequence ?? 1 }
-    var draftFontSize: CGFloat { layout.sy > 0 ? CGFloat(textSize) / layout.sy : 0 }
+    var draftFontSize: CGFloat {
+        layout.sy > 0 ? CGFloat(textSize) / layout.sy * (longViewport?.scale ?? 1) : 0
+    }
     var hasStrokeTool: Bool { flags & (KIKI_ARROW_ACTIVE | KIKI_RECTANGLE_ACTIVE | KIKI_PEN_ACTIVE) != 0 }
     var hasTextTool: Bool { flags & KIKI_TEXT_ACTIVE != 0 }
     var hasMosaicTool: Bool { flags & KIKI_MOSAIC_ACTIVE != 0 }
@@ -503,6 +505,7 @@ final class CaptureEditorModel: ObservableObject {
         pickerReadout = nil
         dismissMoreTools()
         longViewport = resized
+        textInput?.setAnnotationStyle(size: draftFontSize, rgb: annotationColor)
     }
 
     func navigate(_ movement: LongViewport.Movement) {
@@ -1277,27 +1280,37 @@ struct CaptureEditor: View {
         }
     }
 
+    @ViewBuilder
     private func textEditor(_ draft: CaptureTextDraft) -> some View {
-        let wrapWidth = max(draft.width, 2 * CGFloat(model.textSize) / model.layout.sx)
-        let width = min(safeArea.width, max(wrapWidth + 12, 152))
-        let contentHeight = draft.height * model.draftFontSize / draft.fontSize
-        let height = min(max(45, contentHeight + 14), min(180, max(45, safeArea.height - 24)))
-        let origin = localRect(CGRect(origin: draft.origin, size: .zero)).offsetBy(dx: -6, dy: -6).origin
-        let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
-        let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
-        return InlineCaptureText(draft: draft, wrapWidth: wrapWidth, editable: !model.busy,
-                                 onFinish: {
-                                     if model.textDraft?.id == draft.id { model.finishTextEditing() }
-                                 },
-                                 onCancel: {
-                                     if model.textDraft?.id == draft.id { _ = model.cancelGesture() }
-                                 },
-                                 onReady: { model.connectTextInput($0, draftID: draft.id) })
-            .id(draft.id)
-            .frame(width: width, height: height)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
-            .offset(x: x, y: y)
+        let scale = model.longViewport?.scale ?? 1
+        let wrapWidth = max(draft.width, 2 * CGFloat(model.textSize) / model.layout.sx) * scale
+        let inset = InlineCaptureText.inset
+        let origin = localRect(CGRect(origin: draft.origin, size: .zero)).offsetBy(dx: -inset, dy: -inset).origin
+        let input = InlineCaptureText(
+            draft: draft, wrapWidth: wrapWidth, fontSize: model.draftFontSize, editable: !model.busy,
+            onFinish: {
+                if model.textDraft?.id == draft.id { model.finishTextEditing() }
+            },
+            onCancel: {
+                if model.textDraft?.id == draft.id { _ = model.cancelGesture() }
+            },
+            onReady: { model.connectTextInput($0, draftID: draft.id) }
+        )
+        if let viewport = model.longViewport {
+            LongTextEditor(input: input, origin: origin, canvas: viewport.canvas, accent: accent)
+                .id(draft.id)
+        } else {
+            let width = min(safeArea.width, max(wrapWidth + 2 * inset, 152))
+            let contentHeight = draft.height * model.draftFontSize / draft.fontSize
+            let height = min(max(45, contentHeight + 14), min(180, max(45, safeArea.height - 24)))
+            let x = max(safeArea.minX, min(origin.x, safeArea.maxX - width))
+            let y = max(safeArea.minY, min(origin.y, safeArea.maxY - height))
+            input.id(draft.id)
+                .frame(width: width, height: height)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent).allowsHitTesting(false) }
+                .offset(x: x, y: y)
+        }
     }
 
     func toolbarView(_ layout: CaptureToolbarLayout) -> some View {

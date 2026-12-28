@@ -1,6 +1,6 @@
 # 当前进度
 
-Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 开发版本为 **0.18.0**（[apps/macos/VERSION](../apps/macos/VERSION)，长截图窗口预览）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
+Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)），macOS 开发版本为 **0.18.1**（[apps/macos/VERSION](../apps/macos/VERSION)，长截图文字输入框）。Windows 旧版便携包的验收结果仍按原记录保留。[按模块阅读](README.md) · [实施历史](IMPLEMENTATION_HISTORY.md) · [验证记录](validation/README.md)
 
 ## 分平台发布 · 2026-12-18
 
@@ -19,6 +19,8 @@ Windows 版本为 **2.0.10**（[apps/windows/VERSION](../apps/windows/VERSION)�
 <a id="mac-status"></a>
 
 ## macOS 版开发交接 · 2026-12-28
+
+**U5-4b 长截图文字输入框**　用户反馈小窗内的输入框过大且灰底遮挡正文。改用透明背景和贴合文字的细边框，随输入、删除、换行和字号调整大小。预览按画布比例显示，原图字号不变。详见[验证记录](validation/macos/u5-4b-text.md)，待用户亲测 [U5-4b](validation/macos/README.md#u5)。
 
 **U5-4a 长截图预览窗口**　用户反馈完成后的整屏遮罩妨碍操作。改为关闭遮罩并用独立窗口等比显示长图，可移动、缩放、按需全屏。缩放保留浏览进度与编辑历史。[0.18.0 (254) 自动验证及签名检查通过](validation/macos/u5-4a-window.md)，源码 `1f37215`，开发包 `dist/macos/U5-4a-1f37215-254-dev/kiki.app`。下一步请用户复测 [U5-4、U5-4a](validation/macos/README.md#u5)。
 
