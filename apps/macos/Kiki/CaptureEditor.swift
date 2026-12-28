@@ -485,7 +485,7 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func openLongImage(_ frame: CaptureFrame, preview: CGImage?, safeArea: CGRect) throws {
-        let viewport = try LongViewport(document: frame.bounds.size, safe: safeArea)
+        let viewport = try LongViewport(document: frame.bounds.size, safe: safeArea, compact: true)
         try engine.applyCapturePreferences(session: session, preferences, longImage: true)
         frames = [frame]
         controlDisplay = frame.displayID
@@ -494,6 +494,15 @@ final class CaptureEditorModel: ObservableObject {
         longViewport = viewport
         longSetup = nil
         try refresh()
+    }
+
+    func resizeLongImage(size: CGSize, compact: Bool) {
+        let safe = CGRect(origin: .zero, size: size)
+        guard let current = longViewport, current.safe != safe || current.compact != compact,
+              let resized = try? current.resized(safe: safe, compact: compact) else { return }
+        pickerReadout = nil
+        dismissMoreTools()
+        longViewport = resized
     }
 
     func navigate(_ movement: LongViewport.Movement) {
@@ -809,6 +818,10 @@ final class CaptureEditorModel: ObservableObject {
     }
 
     func scrollSize(_ event: NSEvent) -> Bool {
+        if longViewport?.compact == true && !hasSizeParameter {
+            navigate(.scroll(event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)))
+            return true
+        }
         guard (hasMosaicTool || hasSequenceTool || (longViewport != nil && hasSizeParameter)), !busy, flags & KIKI_DRAG_ACTIVE == 0 else { return false }
         guard event.momentumPhase.isEmpty else { return true }
         let precise = event.hasPreciseScrollingDeltas

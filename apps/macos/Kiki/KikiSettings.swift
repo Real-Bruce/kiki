@@ -352,7 +352,7 @@ struct KikiSettings: View {
                     Text("单击插入下一个编号，拖动已有编号可移动。滚轮和直径滑块用于调整大小。")
                 }
                 if preferences.values.screenshot.longCaptureEnabled {
-                    Text("框选单屏正文后点长截图，在原应用中向下滚动。按住 Shift 点长截图可再框选包含原选区的参考区域。完成后在右侧缩略图上滚动或拖动定位。")
+                    Text("框选单屏正文后点长截图，在原应用中向下滚动。按住 Shift 点长截图可再框选包含原选区的参考区域。完成后在小窗右侧拖动滚动条。点绿色按钮或按 F 切换全屏，全屏时可用右侧缩略图定位。")
                 }
                 if preferences.values.screenshot.pickerEnabled {
                     Text("使用取色工具时，每按一次 Shift 切换格式，单击复制当前颜色。")

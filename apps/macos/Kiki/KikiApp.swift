@@ -47,9 +47,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     private let loginItem = LoginItemSettings(service: SMAppService.mainApp)
     private let outputTasks = OutputTasks()
     private var settingsWindow: NSWindow?
-    private var captureWindows: [UInt32: FreezeWindow] = [:]
+    private var captureWindows: [UInt32: CaptureWindow] = [:]
     private var editor: CaptureEditorModel?
-    private var scrollPanel: FreezeWindow?
+    private var scrollPanel: CaptureWindow?
     private var scrolling: ScrollCapture?
     private var isOutputRunning = false
     private var captureTask: Task<Void, Never>?
@@ -79,9 +79,9 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                               name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         workspace.addObserver(self, selector: #selector(invalidateCapture),
                               name: NSWorkspace.screensDidSleepNotification, object: nil)
-        workspace.addObserver(self, selector: #selector(spaceDidChange),
+        workspace.addObserver(self, selector: #selector(captureEnvironmentChanged),
                               name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(invalidateCapture),
+        NotificationCenter.default.addObserver(self, selector: #selector(captureEnvironmentChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if !isLoginLaunch { showSettings() }
     }
@@ -163,7 +163,13 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
     }
 
     func startCapture() {
-        guard !isTerminating, captureTask == nil, captureWindows.isEmpty, !isOutputRunning else { return }
+        guard !isTerminating, captureTask == nil, !isOutputRunning else { return }
+        if let editor, editor.longViewport != nil, let window = captureWindows[editor.controlDisplay] {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard captureWindows.isEmpty else { return }
         let focused = NSWorkspace.shared.frontmostApplication
         previousApp = focused?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : focused
         captureTask = Task { @MainActor [weak self] in
@@ -223,7 +229,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
             let visible = screen.visibleFrame
             let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
                               width: visible.width, height: visible.height)
-            let overlay = FreezeWindow(contentRect: screen.frame, styleMask: [.borderless],
+            let overlay = CaptureWindow(contentRect: screen.frame, styleMask: [.borderless],
                                        backing: .buffered, defer: false, screen: screen)
             overlay.setFrame(screen.frame, display: false)
             overlay.level = .screenSaver
@@ -237,13 +243,7 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
                 let display = screens.first(where: { $0.frame.contains(pointer) })?.displayID
                 model?.perform(action, display: display)
             }
-            overlay.onSpace = { [weak model] active in model?.moveSelection = active }
-            overlay.onShift = { [weak model] active in model?.pickerShiftChanged(active) }
-            overlay.onMoreToolsKey = { [weak model] key, repeatPress in
-                model?.handleMoreToolsKey(key, isRepeat: repeatPress) == true
-            }
-            overlay.isEditingText = { [weak model] in model?.textDraft != nil }
-            overlay.allowsTextFocus = { [weak model, id = frame.displayID] in model?.controlDisplay == id }
+            overlay.bindEditor(model, display: frame.displayID)
             overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
                                                                         frame: frame, safeArea: safe))
             captureWindows[frame.displayID] = overlay
@@ -322,27 +322,23 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         overlay.contentView = NSHostingView(rootView: ScrollMask(output: output))
         let capture = ScrollCapture(engine: model.engine, session: model.session)
         capture.onCancel = model.onClose
+        let rect = CGRect(x: selection.minX, y: mainTop - selection.maxY,
+                          width: selection.width, height: selection.height)
         capture.onComplete = { [weak self, weak model, weak capture] result in
             guard let self, let model, let capture, scrolling === capture,
                   let image = result.makeImage() else { throw EngineFailure.stale }
-            let visible = screen.visibleFrame
-            let safe = CGRect(x: visible.minX - screen.frame.minX, y: screen.frame.maxY - visible.maxY,
-                              width: visible.width, height: visible.height)
-            try model.openLongImage(result, preview: capture.progress?.preview, safeArea: safe)
+            let window = try LongEditorWindow(model: model, frame: result, image: image,
+                                              preview: capture.progress?.preview, selection: rect,
+                                              visible: screen.visibleFrame)
             closeScrolling()
-            overlay.ignoresMouseEvents = false
-            overlay.isOpaque = true
-            overlay.backgroundColor = .black
-            overlay.contentView = NSHostingView(rootView: CaptureEditor(model: model, image: image,
-                                                                        frame: result, safeArea: safe))
+            overlay.close()
+            captureWindows = [display: window]
             model.pickerShiftChanged(NSEvent.modifierFlags.contains(.shift))
             NSApp.activate()
-            overlay.makeKeyAndOrderFront(nil)
+            window.makeKeyAndOrderFront(nil)
         }
-        let rect = CGRect(x: selection.minX, y: mainTop - selection.maxY,
-                          width: selection.width, height: selection.height)
         let panelFrame = ScrollCapture.panelFrame(selection: rect, safe: screen.visibleFrame.insetBy(dx: 8, dy: 8))
-        let panel = FreezeWindow(contentRect: panelFrame, styleMask: .borderless, backing: .buffered, defer: false)
+        let panel = CaptureWindow(contentRect: panelFrame, styleMask: .borderless, backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.level = .screenSaver
@@ -391,9 +387,11 @@ final class KikiDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in self?.dismissCapture(restoreFocus: false) }
     }
 
-    @objc nonisolated private func spaceDidChange() {
+    @objc nonisolated private func captureEnvironmentChanged() {
         Task { @MainActor [weak self] in
-            guard let self, self.editor != nil else { return }
+            // A finished image no longer depends on a display. Native full
+            // screen also changes Spaces, including on the return trip.
+            guard let self, let editor, editor.longViewport == nil else { return }
             self.dismissCapture(restoreFocus: false)
         }
     }
@@ -461,58 +459,6 @@ private final class SavePanelFormat: NSObject, NSOpenSavePanelDelegate {
                 NSLocalizedDescriptionKey: "请将文件扩展名改为 .\(format.rawValue)。"
             ])
         }
-    }
-}
-
-private final class FreezeWindow: NSWindow {
-    var onAction: ((CaptureAction) -> Void)?
-    var onSpace: ((Bool) -> Void)?
-    var onShift: ((Bool) -> Void)?
-    var onMoreToolsKey: ((CaptureOverflowMenu.Key, Bool) -> Bool)?
-    var isEditingText: (() -> Bool)?
-    var allowsTextFocus: (() -> Bool)?
-    override var canBecomeKey: Bool { isEditingText?() != true || allowsTextFocus?() == true }
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .flagsChanged { onShift?(event.modifierFlags.contains(.shift)) }
-        if event.type == .keyDown,
-           let key = CaptureOverflowMenu.Key(code: event.keyCode, modifiers: event.modifierFlags),
-           onMoreToolsKey?(key, event.isARepeat) == true { return }
-        super.sendEvent(event)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command), let action = CaptureAction.keyboardAction(event)
-        else { return super.performKeyEquivalent(with: event) }
-        if isEditingText?() == true,
-           (action != .save && action != .pin) || (firstResponder as? CaptureTextView)?.hasMarkedText() == true {
-            return super.performKeyEquivalent(with: event)
-        }
-        if !event.isARepeat { onAction?(action) }
-        return true
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if isEditingText?() == true { super.keyDown(with: event); return }
-        if event.keyCode == 49 {
-            onSpace?(true)
-        } else if let action = CaptureAction.keyboardAction(event) {
-            if !event.isARepeat { onAction?(action) }
-        } else {
-            super.keyDown(with: event)
-        }
-    }
-
-    override func keyUp(with event: NSEvent) {
-        if event.keyCode == 49 {
-            onSpace?(false)
-            if isEditingText?() != true { return }
-        }
-        super.keyUp(with: event)
-    }
-
-    override func cancelOperation(_ sender: Any?) {
-        if !(firstResponder is CaptureTextView) { onAction?(.cancel) }
     }
 }
 

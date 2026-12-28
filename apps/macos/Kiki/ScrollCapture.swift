@@ -218,39 +218,57 @@ private struct PreviewWheel: NSViewRepresentable {
 // Keep fractional wheel deltas, but sample and paint the same integer rows.
 struct LongViewport {
     enum Movement { case scroll(CGFloat), center(CGFloat), progress(CGFloat) }
+    static let compactPadding: CGFloat = 8
+    static let compactHeader: CGFloat = 86
+    static let trackWidth: CGFloat = 14
+
     let document: CGSize
+    let safe: CGRect
+    let compact: Bool
     let canvas: CGRect
     let navigator: CGRect
     let scale: CGFloat
     let rows: CGFloat
-    private var offset: CGFloat = 0
-    var top: CGFloat { offset.rounded() }
+    private var progress: CGFloat = 0
+    var top: CGFloat { (progress * (document.height - rows)).rounded() }
     var source: CGRect { CGRect(x: 0, y: top, width: document.width, height: rows) }
 
-    init(document: CGSize, safe: CGRect) throws {
-        let area = safe.insetBy(dx: 12, dy: 12)
-        let side = min(156, area.width / 3)
-        let width = area.width - side - 12
-        let height = area.height - 100
+    init(document: CGSize, safe: CGRect, compact: Bool = false) throws {
+        let padding = compact ? Self.compactPadding : 12
+        let header = compact ? Self.compactHeader : 100
+        let area = safe.insetBy(dx: padding, dy: padding)
+        let side = compact ? Self.trackWidth : min(156, area.width / 3)
+        let width = area.width - side - padding
+        let height = area.height - header
         guard width >= 1, height >= 1, document.width > 0, document.height > 0 else {
             throw EngineFailure.invalid
         }
         self.document = document
+        self.safe = safe
+        self.compact = compact
         scale = min(1, width / document.width)
         rows = min(document.height, floor(height / scale))
-        canvas = CGRect(x: area.minX + (width - document.width * scale) / 2, y: area.minY + 100,
+        canvas = CGRect(x: area.minX + (width - document.width * scale) / 2, y: area.minY + header,
                         width: document.width * scale, height: rows * scale)
         navigator = CGRect(x: area.maxX - side, y: canvas.minY, width: side, height: height)
     }
 
+    func resized(safe: CGRect, compact: Bool) throws -> Self {
+        var next = try Self(document: document, safe: safe, compact: compact)
+        // Retain the position even while a temporary size fits every row.
+        next.progress = progress
+        return next
+    }
+
     mutating func move(_ movement: Movement) {
         let maximum = document.height - rows
+        guard maximum > 0 else { return }
         switch movement {
-        case .scroll(let delta): offset -= delta / scale
-        case .center(let fraction): offset = fraction * document.height - rows / 2
-        case .progress(let fraction): offset = fraction * maximum
+        case .scroll(let delta): progress -= delta / (scale * maximum)
+        case .center(let fraction): progress = (fraction * document.height - rows / 2) / maximum
+        case .progress(let fraction): progress = fraction
         }
-        offset = min(maximum, max(0, offset))
+        progress = min(1, max(0, progress))
     }
 
     func pixel(_ point: CGPoint) -> CGPoint {
@@ -270,16 +288,42 @@ struct LongNavigator: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        Group {
+            if viewport.compact {
+                if viewport.rows < viewport.document.height {
+                    track(height: viewport.navigator.height)
+                }
+            } else {
+                overview
+            }
+        }
+        .frame(width: viewport.navigator.width, height: viewport.navigator.height)
+        .position(x: viewport.navigator.midX, y: viewport.navigator.midY)
+    }
+
+    private func track(height: CGFloat) -> some View {
+        let thumb = min(height, max(16, height * viewport.rows / viewport.document.height))
+        let travel = max(0, height - thumb)
+        return ZStack(alignment: .top) {
+            Capsule().fill(.secondary.opacity(0.15))
+            Capsule().fill(.secondary).frame(height: thumb)
+                .offset(y: travel * viewport.top / max(1, viewport.document.height - viewport.rows))
+        }
+        .frame(width: 7, height: height)
+        .frame(width: LongViewport.trackWidth)
+        .overlay(PreviewWheel(position: { move(.progress(($0 * height - thumb / 2) / max(1, travel))) },
+                              scroll: { move(.scroll($0)) }))
+    }
+
+    private var overview: some View {
         let document = viewport.document
-        VStack(spacing: 8) {
+        return VStack(spacing: 8) {
             Text("\(Int(document.width)) × \(Int(document.height)) px")
                 .font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
             GeometryReader { proxy in
                 let height = proxy.size.height
                 let width = max(1, proxy.size.width - 19)
                 let scale = min(width / document.width, height / document.height)
-                let thumb = min(height, max(16, height * viewport.rows / document.height))
-                let travel = max(0, height - thumb)
                 HStack(spacing: 5) {
                     ZStack(alignment: .top) {
                         if let preview {
@@ -292,21 +336,11 @@ struct LongNavigator: View {
                     .frame(width: document.width * scale, height: document.height * scale)
                     .frame(width: width)
                     .overlay(PreviewWheel(position: { move(.center($0)) }, scroll: { move(.scroll($0)) }))
-                    ZStack(alignment: .top) {
-                        Capsule().fill(.secondary.opacity(0.15))
-                        Capsule().fill(.secondary).frame(height: thumb)
-                            .offset(y: travel * viewport.top / max(1, document.height - viewport.rows))
-                    }
-                    .frame(width: 7)
-                    .frame(width: 14)
-                    .overlay(PreviewWheel(position: { move(.progress(($0 * height - thumb / 2) / max(1, travel))) },
-                                          scroll: { move(.scroll($0)) }))
+                    track(height: height)
                 }
             }
         }
         .padding(9)
-        .frame(width: viewport.navigator.width, height: viewport.navigator.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .position(x: viewport.navigator.midX, y: viewport.navigator.midY)
     }
 }

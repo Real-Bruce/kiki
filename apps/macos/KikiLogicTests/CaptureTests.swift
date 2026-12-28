@@ -116,7 +116,7 @@ struct CaptureTests {
         }
         try #require(phase == KIKI_STREAM_FINISHED)
         let frame = try engine.streamResult(session: id)
-        try model.openLongImage(frame, preview: preview.preview, safeArea: CGRect(x: 0, y: 0, width: 480, height: 174))
+        try model.openLongImage(frame, preview: preview.preview, safeArea: CGRect(x: 0, y: 0, width: 480, height: 152))
         #expect(model.selection == frame.bounds && model.longViewport?.top == 0)
         #expect(!model.toolbarActions.contains(.longCapture))
         #expect(throws: EngineFailure.invalid) { try engine.enterLongCapture(session: id, reference: false) }
@@ -189,6 +189,100 @@ struct CaptureTests {
             #expect(try rgba(png, x: 30, y: y) == [255, 59, 64, 255])
             #expect(try rgba(decoded, x: 30, y: y)[0] > 180)
         }
+    }
+
+    @Test func compactPreviewUsesSelectionPointsAndStaysInsideTheActiveScreen() throws {
+        let visible = CGRect(x: -1512, y: 36, width: 1512, height: 904)
+        let selection = CGRect(x: -800, y: 700, width: 784, height: 240)
+        let image = CGSize(width: 1568, height: 4876)
+        let layout = LongWindowLayout(selection: selection, document: image, visible: visible, titleHeight: 28)
+        #expect(layout.frame.width == 784)
+        #expect(layout.frame.height < visible.height * 0.8)
+        #expect(visible.contains(layout.frame))
+        let area = CGRect(x: 0, y: 0, width: layout.frame.width, height: layout.frame.height - 28)
+        var compact = try LongViewport(document: image, safe: area, compact: true)
+        #expect(compact.top == 0 && compact.navigator.width == 14)
+        #expect(compact.scale < 0.5 && compact.scale > 0.45)
+        #expect(abs(compact.canvas.height / compact.rows - compact.canvas.width / image.width) < 0.00001)
+        #expect(area.contains(compact.canvas) && !compact.canvas.intersects(compact.navigator))
+        for fraction in [CGFloat(0), 0.5, 1] {
+            compact.move(.progress(fraction))
+            let full = try compact.resized(safe: CGRect(origin: .zero, size: visible.size), compact: false)
+            #expect(full.scale > compact.scale && full.navigator.width > compact.navigator.width)
+            let restored = try full.resized(safe: area, compact: true)
+            #expect(restored.source == compact.source)
+            if fraction == 1 { #expect(full.source.maxY == image.height) }
+            let pixel = CGPoint(x: 1510, y: compact.source.midY)
+            let location = restored.local(CGRect(origin: pixel, size: .zero)).origin
+            #expect(abs(restored.pixel(location).y - pixel.y) < 0.001)
+        }
+        for width in [CGFloat(90), visible.width] {
+            let nearEdge = CGRect(x: visible.minX, y: visible.minY, width: width, height: 140)
+            let result = LongWindowLayout(selection: nearEdge, document: image, visible: visible, titleHeight: 28)
+            #expect(visible.contains(result.frame))
+            #expect(result.frame.width >= 340 && result.frame.width <= visible.width * 0.60)
+        }
+    }
+
+    @Test func longEditorWindowStartsOffscreenWithNormalLevelAndPreservesEditsOnResize() async throws {
+        _ = NSApplication.shared
+        let engine = try RustEngineClient()
+        let id = try engine.beginEditorFixture(width: 480, height: 200)
+        let frames = try #require(try engine.takeDesktop(session: id))
+        var preferences = ScreenshotPreferences()
+        preferences.longCaptureEnabled = true
+        try engine.applyCapturePreferences(session: id, preferences)
+        let model = CaptureEditorModel(engine: engine, session: id, frames: frames, initialDisplay: 42,
+                                       preferences: preferences, outputTasks: OutputTasks())
+        defer {
+            model.invalidate()
+            engine.cancel(session: id)
+        }
+        model.perform(.fullScreen)
+        model.perform(.longCapture)
+        try engine.beginStreamFixture(session: id)
+        while try engine.streamProgress(session: id)?.height != 300 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try engine.finishStream(session: id)
+        var final: ScrollProgress?
+        repeat {
+            try await Task.sleep(for: .milliseconds(10))
+            final = try engine.streamProgress(session: id)
+        } while final?.isLive != false
+        let frame = try engine.streamResult(session: id)
+        let image = try #require(frame.makeImage())
+        let window = try LongEditorWindow(model: model, frame: frame, image: image, preview: final?.preview,
+            selection: CGRect(x: 100, y: 100, width: 480, height: 200),
+            visible: CGRect(x: 0, y: 0, width: 1200, height: 400))
+        defer { window.close() }
+        #expect(!window.isVisible && window.level == .normal && !window.ignoresMouseEvents)
+        #expect(window.styleMask.contains([.titled, .closable, .resizable]))
+        #expect(!window.styleMask.contains(.fullScreen))
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(!window.collectionBehavior.contains(.canJoinAllSpaces))
+        #expect(window.frame.width == 480 && window.frame.height < 400)
+        #expect(model.longViewport?.compact == true)
+        model.navigate(.progress(1))
+        model.perform(.rectangle)
+        let compact = try #require(model.longViewport)
+        let start = compact.local(CGRect(x: 32, y: 250, width: 120, height: 32))
+        model.drag(KIKI_DRAG_BEGIN, point: compact.pixel(start.origin))
+        model.drag(KIKI_DRAG_END, point: compact.pixel(CGPoint(x: start.maxX, y: start.maxY)))
+        model.resizeLongImage(size: CGSize(width: 1400, height: 1100), compact: false)
+        #expect(model.longViewport?.rows == 300)
+        model.resizeLongImage(size: compact.safe.size, compact: true)
+        #expect(model.longViewport?.source == compact.source)
+        #expect(model.annotations?.items.count == 1)
+        let output = try engine.export(session: id).render()
+        #expect(output.width == 480 && output.height == 300)
+        #expect(try rgba(output, x: 90, y: 250) == [255, 59, 64, 255])
+        model.perform(.undo)
+        #expect(model.annotations?.items.isEmpty == true)
+        var closed = false
+        model.onClose = { closed = true }
+        #expect(!window.windowShouldClose(window))
+        #expect(closed)
     }
 
     @Test func longViewportMapsScaledPointsAndClampsBothNavigationControls() throws {
